@@ -30,13 +30,50 @@ return pow(clamp(f*1.83,0.,1.),6.);}
 `
 const rockMap=new T.TextureLoader().load('__STONE__')
 rockMap.wrapS=rockMap.wrapT=T.RepeatWrapping;rockMap.colorSpace=T.SRGBColorSpace
+// Render just the fish along the light direction, independently of solid scenery.
+const fishDepth=new T.WebGLRenderTarget(1024,512,{depthTexture:new T.DepthTexture(1024,512)})
+const lightView=new T.OrthographicCamera(-1.78,1.78,1.15,-1.15,3,8)
+lightView.position.set(-.38,5,.42);lightView.lookAt(0,0,0);lightView.updateMatrixWorld()
+lightView.layers.set(1)
+const lightMatrix=new T.Matrix4().multiplyMatrices(lightView.projectionMatrix,lightView.matrixWorldInverse)
+const depthOnly=new T.MeshBasicMaterial({side:T.DoubleSide,colorWrite:false})
+function drawFishDepth(){
+ const previous=S.overrideMaterial
+ S.overrideMaterial=depthOnly
+ R.setRenderTarget(fishDepth);R.render(S,lightView);R.setRenderTarget(null)
+ S.overrideMaterial=previous
+}
+const waterShade=`
+uniform sampler2D fishDepth;
+uniform mat4 lightMatrix;
+float fishShade(vec3 world,float time){
+ vec3 uvz=(lightMatrix*vec4(world,1.)).xyz*.5+.5;
+ vec2 p=(world.xz+world.y*vec2(.31,-.24))*13.;
+ vec2 wave=.64*sin(p.yx*1.43+time*.62)+.35*sin(p.xy*2.12-time*.53);
+ wave+=.25*sin(p.xy*3.7+p.yx+time*1.27);
+ vec2 texel=vec2(1./3.56,1./2.30);
+ vec2 center=uvz.xy+wave*texel*.006;
+ float radius=.021;
+ vec2 dir=vec2(.707,.707);
+ float coverage=0.;
+ for(int i=0;i<16;i++){
+  vec2 tap=center+dir*sqrt((float(i)+.5)/16.)*radius*texel;
+  float height=(uvz.z-texture2D(fishDepth,tap).r)*5.;
+  coverage+=smoothstep(.002,.018,height)*(1.-.14*smoothstep(.12,.86,height));
+  dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
+ }
+ float shade=pow(coverage/16.,.66); return 1.-shade*(.69+.026*wave.x);
+}
+`
 function reefMaterial(code){
 const m=new T.MeshStandardMaterial({vertexColors:true,roughness:.83})
 m.customProgramCacheKey=()=>code
 m.onBeforeCompile=s=>{
 s.uniforms.t=clock
 s.vertexShader='varying vec3 w;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nw=position;')
-s.uniforms.rockMap={value:rockMap};s.fragmentShader='uniform sampler2D rockMap;uniform float t;varying vec3 w;\n'+noiseGL+s.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n'+code+'\ndiffuseColor.rgb*=1.+vec3(.65,1.05,1.12)*lightNet(w,t);')
+s.uniforms.fishDepth={value:fishDepth.depthTexture}
+s.uniforms.lightMatrix={value:lightMatrix}
+s.uniforms.rockMap={value:rockMap};s.fragmentShader='uniform sampler2D rockMap;uniform float t;varying vec3 w;\n'+noiseGL+waterShade+s.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n'+code+'\ndiffuseColor.rgb*=1.+vec3(.65,1.05,1.12)*lightNet(w,t);diffuseColor.rgb*=fishShade(w,t);')
 };return m}
 
 const sphere=new T.SphereGeometry(1,24,16),low=new T.IcosahedronGeometry(1,0),mats=new Map()
@@ -198,7 +235,7 @@ s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>', '#includ
 ${index===4?'float lum=dot(diffuseColor.rgb,vec3(.26,.58,.16));if(distance(vMapUv*1254.,vec2(1144.,965.))>23.)diffuseColor.rgb=vec3(1.,.74,.018)*(.68+.55*lum);':''}
 ${kind?'diffuseColor.a*=clamp(dens+.15*pow(.5+.5*sin(vMapUv.x*1400.+vMapUv.y*310.),5.),.2,1.);':''}
 diffuseColor.rgb*=1.21;`)}
-let mesh=obj(parent,geo,m,0,0,0);mesh.castShadow=!kind;mesh.userData.id=id;targets.push(mesh);return mesh}
+let mesh=obj(parent,geo,m,0,0,0);mesh.layers.enable(1);mesh.userData.id=id;targets.push(mesh);return mesh}
 // Elliptical cross sections with photographic UVs shared by both flanks
 let curve=new T.CatmullRomCurve3(rows.map(([x,a,b])=>v(x,a,b)))
 let rings=Array.from({length:73},(_,j)=>{
@@ -568,8 +605,9 @@ if(mode===2){C.position.copy(focus);let dir=v(Math.cos(yaw)*Math.cos(pitch),Math
 else{let dist=zoom*(mode?.49:Math.max(2.95,4.64/C.aspect)+.49);C.position.copy(focus).addScaledVector(v(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)),dist);C.lookAt(focus)}
 let msg=specimen===watermill?'물레방앗간 · 드래그로 회전 · Esc 전체 보기':specimen?(specimen.g?'새우 관찰 · Esc 전체 보기':'말미잘 관찰 · Esc 전체 보기'):performance.now()<notice?'먹이를 뿌렸어요 · 물고기들이 모여듭니다':['드래그로 회전　·　휠로 확대　·　생물·물레방앗간 클릭','추적 중　·　드래그로 회전　·　Esc 전체 보기','물고기 시점　·　드래그로 둘러보기　·　Esc 전체 보기'][mode]
 if(hint.textContent!==msg)hint.textContent=msg
-R.render(S,C);requestAnimationFrame(loop)}
+drawFishDepth();R.render(S,C);requestAnimationFrame(loop)}
 loop()
+
 
 
 
