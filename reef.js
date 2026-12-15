@@ -90,7 +90,7 @@ obj(S,new T.PlaneGeometry(r*3.4,r*2.7),shade,x,.059,z).rotation.x=-pi/2;for(let 
 stamp(stone(),[0x394859,0x63596a,0x475967,0x365662,0x796279][i%5],v(x+dx,.045+h*k*.4,z+dz),[r*k,h*k*.65,r*k*.84],new T.Quaternion().setFromEuler(new T.Euler(rand(-.2,.2),rand(0,6),rand(-.3,.3))))}
 branch(v(x-.065,h*.8,z-.055),.065,4,[0xff775b,0xca7bfa,0xffae49,0xe95079][anems.length%4])
 let base=v(x+.04,h+.035,z+.038),c=[0xfd649d,0x61f6b1,0xffa854,0xbd82ff][anems.length%4]
-sites.push(v(x-.02,.045+h*.72,.49))
+if(Math.abs(x)>.3)sites.push(v(x-.02,.045+h*.72,.49))
 ball(S,new T.MeshStandardMaterial({color:c,roughness:.32}),...base,.061,.039,.056)
 ball(S,0x823b31,base.x,base.y+.039,base.z,.013,.005,.008)
 let tent=new T.InstancedMesh(new T.SphereGeometry(1,8,16),tentacleMaterial(c),128);S.add(tent);anems.push({base,tent})
@@ -297,6 +297,128 @@ for(let j=0;j<6;j++){
   }
  }
  shrimp.push({g,x:g.position.x,legs,feelers})}
+﻿function makeMill(){
+ const mill=group(S,0,0,.055),hub=group(mill,.083,.194,.06)
+ const timber=0x703922,oak=0xb46b35,iron=0x33414a,gold=0xf6b95b
+ const glow=new T.MeshStandardMaterial({color:0xffdb87,emissive:0xff9c28,emissiveIntensity:1.25})
+ function block(parent,c,x,y,z,w,h,d,angle=0){
+  const o=obj(parent,new T.BoxGeometry(w,h,d),c,x,y,z)
+  o.rotation.z=angle;o.castShadow=o.receiveShadow=true;return o
+ }
+ function pin(parent,c,x,y,z,r,h){
+  const o=obj(parent,new T.CylinderGeometry(r,r,h,24),c,x,y,z)
+  o.rotation.x=pi/2;return o
+ }
+ // Stone plinth and half-timbered gable.
+ obj(mill,new T.PlaneGeometry(.66,.39),shade,0,.058,.033).rotation.x=-pi/2
+ block(mill,0x655c50,-.012,.055,0,.406,.028,.21)
+ for(let i=0;i<11;i++)block(mill,[0x968572,0xb3a084,0x776956][i%3],-.196+i*.0367,.06,.108,.035,.027,.018)
+ const house=group(mill,-.115,0,0)
+ block(house,0xe4be83,0,.156,0,.162,.177,.148)
+ const face=new T.Shape([new T.Vector2(-.081,0),new T.Vector2(.081,0),new T.Vector2(0,.087)])
+ obj(house,new T.ExtrudeGeometry(face,{depth:.148,bevelEnabled:false}),0xe8c58d,0,.244,-.074)
+ for(let side of [-1,1]){
+  for(let x of [-.077,0,.077])block(house,timber,x,.158,side*.077,.011,.184,.01)
+  for(let y of [.08,.157,.241])block(house,timber,0,y,side*.079,.17,.011,.012)
+  block(house,timber,0,.279,side*.077,.011,.082,.011)
+  block(house,timber,side*.052,.282,.105,.161,.015,.013,-side*.81)
+  for(let i=0;i<7;i++){
+   const x=.008+i*.0155
+   block(house,[0x943d28,0xc15934,0xa34629][i%3],side*x,.345-x*1.05,0,.031,.012,.21,-side*.81)
+  }
+ }
+ block(house,0x753323,0,.345,0,.018,.014,.219)
+ block(house,0x94644c,-.058,.312,-.034,.033,.099,.036)
+ block(house,0x633825,-.058,.361,-.034,.043,.013,.046)
+ for(let [x,y] of [[-.039,.20],[.039,.20],[.039,.118]]){
+  block(house,timber,x,y,.08,.046,.054,.012)
+  block(house,glow,x,y,.087,.035,.042,.004)
+  block(house,timber,x,y,.09,.004,.043,.004);block(house,timber,x,y,.09,.036,.004,.004)
+  block(house,oak,x,y-.026,.09,.054,.006,.019)
+ }
+ for(let i=0;i<5;i++)block(house,i%2?oak:timber,-.061+i*.01,.115,.083,.0095,.071,.01)
+ ball(house,gold,-.024,.113,.092,.003,.003,.003)
+ // Axle, braces, two rims and open buckets.
+ for(let z of [.001,.119]){
+  for(let side of [-1,1])block(mill,timber,.083+side*.032,.13,z,.014,.145,.015,side*.46)
+  pin(mill,iron,.083,.194,z,.021,.019)
+ }
+ pin(mill,gold,.083,.194,.059,.009,.165)
+ for(let side of [-1,1]){
+  let ring=obj(hub,new T.RingGeometry(.086,.102,72),new T.MeshStandardMaterial({color:oak,side:T.DoubleSide}),0,0,side*.034)
+  obj(hub,new T.TorusGeometry(.102,.003,7,64),timber,0,0,side*.034)
+  obj(hub,new T.TorusGeometry(.086,.0025,7,64),timber,0,0,side*.034)
+ }
+ pin(hub,timber,0,0,0,.024,.077)
+ const step=pi/6
+ for(let j=0;j<12;j++){
+  const blade=group(hub);blade.rotation.z=j*step
+  block(blade,j%2?oak:0xd3914c,.093,0,0,.034,.006,.068,-.17)
+  block(blade,timber,.109,-.004,0,.005,.013,.069)
+  if(j%2===0)block(blade,oak,.05,0,0,.087,.012,.019)
+  for(let side of [-1,1])pin(blade,gold,.094,0,side*.035,.0033,.003)
+ }
+ // Perforated air stone and supply hose.
+ filament(mill,[v(.161,.068,.055),v(.188,.056,-.052),v(.24,.052,-.22),v(.27,.054,-.54)],.004,iron)
+ block(mill,iron,.163,.074,.06,.057,.019,.052)
+ block(mill,0x78a3ad,.163,.085,.06,.047,.006,.041)
+ for(let k=-2;k<=2;k++)ball(mill,0x172934,.163+.008*k,.088,.06,.002,.001,.002)
+ const bubbles=new T.InstancedMesh(new T.SphereGeometry(1,12,10),new T.ShaderMaterial({
+  transparent:true,depthWrite:false,vertexShader:`varying vec3 n;void main(){
+   n=normalize(normalMatrix*mat3(instanceMatrix)*normal);
+   gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
+  fragmentShader:`varying vec3 n;void main(){vec3 q=normalize(n);
+   float rim=pow(1.-abs(q.z),1.6);
+   float shine=pow(max(dot(q,normalize(vec3(-.45,.65,.62))),0.),48.);
+   float glint=pow(max(dot(q,normalize(vec3(.4,-.76,.5))),0.),24.);
+   gl_FragColor=vec4(mix(vec3(.37,.84,1.),vec3(1.),shine+glint+.28),min(1.,.07+rim+shine+glint*.67));}`
+ }),230)
+ mill.add(bubbles);bubbles.frustumCulled=false
+ const air=[],pose=new T.Object3D()
+ let rotation=0,omega=.84,acc=0
+ function update(dt){
+  acc+=dt
+  while(acc>=.027){
+   acc-=.027
+   air.push({x:rand(.151,.177),y:.089,z:rand(.043,.077),r:rand(.0024,.0073),speed:rand(.225,.36),phase:rand(0,6),state:0})
+  }
+  let lift=0
+  for(let i=air.length-1;i>=0;i--){
+   const a=air[i]
+   if(a.state===0){
+    a.y+=a.speed*dt
+    const theta=Math.atan2(a.y-.194,a.x-.083)
+    const next=rotation+Math.ceil((theta-rotation)/step)*step
+    const radius=(a.x-.083)/Math.cos(next)
+    if(next<.5&&next-theta<.13&&radius>.079&&radius<.105){
+     a.state=1;a.offset=next-rotation;a.radius=radius;a.release=rand(.32,.89)
+    }else if(a.y>.226)a.state=2
+   }
+   if(a.state===1){
+    let angle=rotation+a.offset-.065
+    a.x=.083+a.radius*Math.cos(angle);a.y=.194+a.radius*Math.sin(angle)
+    lift+=Math.cos(angle)*a.r/.005
+    if(angle>a.release)a.state=2
+   }else if(a.state===2){
+    a.y+=a.speed*dt;a.x+=dt*.035*Math.sin(a.phase+a.y*23);a.z+=dt*.022*Math.cos(a.phase+a.y*31)
+   }
+   if(a.y>.99)air.splice(i,1)
+  }
+  // Buoyant air in the buckets supplies torque. Water drag limits the speed.
+  omega+=dt*(lift*.047-.65*omega*omega)
+  rotation+=dt*omega;hub.rotation.z=rotation
+  bubbles.count=air.length
+  air.forEach((a,i)=>{
+   const r=a.r*(1+.26*a.y)
+   pose.position.set(a.x,a.y,a.z);pose.scale.set(r,r*.94,r);pose.updateMatrix();bubbles.setMatrixAt(i,pose.matrix)
+  })
+  bubbles.instanceMatrix.needsUpdate=true
+ }
+ for(let i=0;i<240;i++)update(1/60)
+ return {mill,hub,update,base:v(0,.126,.105)}
+}
+const watermill=makeMill()
+
 let dots=new T.BufferGeometry(),xyz=new Float32Array(1100*3)
 for(let i=0;i<xyz.length;i+=3)xyz.set([rand(-1.48,1.48),rand(),rand(-.49,.49)],i)
 dots.setAttribute('position',new T.BufferAttribute(xyz,3));S.add(new T.Points(dots,new T.PointsMaterial({size:.003,color:0xc1ffff,transparent:true,opacity:.45})))
@@ -307,13 +429,13 @@ buttons.forEach((b,i)=>b.onclick=()=>view(i));$('#reset').onclick=()=>view(0);pi
 $('#feed').onclick=()=>{if(food.length>72)return;let x=rand(-.76,.76);for(let i=0;i<24;i++)food.push(ball(S,0xffa132,x+rand(-.22,.22),rand(.91,.99),rand(.16,.38),.006,.006,.006));notice=performance.now()+2500}
 canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,yaw,pitch,mode]}
 canvas.onpointermove=e=>{if(!drag)return;yaw=drag[2]-(e.clientX-drag[0])*.006;pitch=clamp(drag[3]+(e.clientY-drag[1])*.005,mode===2?-1.45:0,1.48)}
-canvas.onpointerup=e=>{if(drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<5){let ray=new T.Raycaster();ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},C);let hit=ray.intersectObjects([...targets.filter(o=>fishes[o.userData.id].g.visible),...shrimp.map(o=>o.g),...anems.map(o=>o.tent)],true)[0];if(hit&&hit.object.userData.id==null){view(1);specimen=shrimp.find(o=>o.g===hit.object.parent)||anems.find(o=>o.tent===hit.object);pitch=.28;zoom=specimen?.g?.position?.x!=null?.48:.76}else if(hit){pick.value=hit.object.userData.id;view(1)}}drag=null}
+canvas.onpointerup=e=>{if(drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<5){let ray=new T.Raycaster();ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},C);let hit=ray.intersectObjects([...targets.filter(o=>fishes[o.userData.id].g.visible),...shrimp.map(o=>o.g),...anems.map(o=>o.tent),watermill.mill],true)[0];if(hit&&hit.object.userData.id==null){view(1);specimen=shrimp.find(o=>o.g===hit.object.parent)||anems.find(o=>o.tent===hit.object)||watermill;pitch=.28;zoom=specimen===watermill?1.72:specimen.g?.position?.x!=null?.48:.76}else if(hit){pick.value=hit.object.userData.id;view(1)}}drag=null}
 canvas.onpointercancel=()=>drag=null
 canvas.onwheel=e=>zoom=clamp(zoom*Math.exp(e.deltaY*.001),.32,1.8)
 onkeydown=e=>{if(e.key==='Escape')view(0)}
 let timer=new T.Clock(),t=0
 function loop(){
-let dt=Math.min(timer.getDelta(),.06);t+=dt;clock.value=t;sway(t)
+let dt=Math.min(timer.getDelta(),.06);t+=dt;clock.value=t;sway(t);watermill.update(dt)
 for(let i=1;i<xyz.length;i+=3)xyz[i]=(xyz[i]+dt*.019)%1
 dots.attributes.position.needsUpdate=true
 shrimp.forEach(({g,x,legs,feelers},i)=>{
@@ -404,6 +526,10 @@ if(f.site){
  }
  aim.copy(stage).sub(p).clampLength(0,.177)
 }
+if(Math.abs(p.x)<.35&&p.y<.46&&p.z>-.18&&p.z<.29){
+ const strength=(1-T.MathUtils.smoothstep(Math.abs(p.x),.22,.35))*(1-T.MathUtils.smoothstep(p.y,.35,.46))
+ aim.y+=.32*strength;aim.z+=(p.z>.045?.27:-.27)*strength
+}
 let diff=Math.atan2(-aim.z,aim.x)-g.rotation.y
 diff=Math.atan2(Math.sin(diff),Math.cos(diff))
 if(Math.abs(diff)>2.82&&Math.abs(f.turn)>.4)diff=Math.sign(f.turn)*Math.abs(diff)
@@ -440,9 +566,10 @@ let fish=fishes[+pick.value].g,focus=specimen?(specimen.g?.position||specimen.ba
 C.fov=mode===2?clamp(85*zoom,42,112):40;C.updateProjectionMatrix()
 if(mode===2){C.position.copy(focus);let dir=v(Math.cos(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.sin(yaw)*Math.cos(pitch)).applyQuaternion(fish.quaternion);C.lookAt(focus.clone().add(dir))}
 else{let dist=zoom*(mode?.49:Math.max(2.95,4.64/C.aspect)+.49);C.position.copy(focus).addScaledVector(v(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)),dist);C.lookAt(focus)}
-let msg=specimen?(specimen.g?'새우 관찰 · Esc 전체 보기':'말미잘 관찰 · Esc 전체 보기'):performance.now()<notice?'먹이를 뿌렸어요 · 물고기들이 모여듭니다':['드래그로 회전　·　휠로 확대　·　생물을 눌러 관찰','추적 중　·　드래그로 회전　·　Esc 전체 보기','물고기 시점　·　드래그로 둘러보기　·　Esc 전체 보기'][mode]
+let msg=specimen===watermill?'물레방앗간 · 드래그로 회전 · Esc 전체 보기':specimen?(specimen.g?'새우 관찰 · Esc 전체 보기':'말미잘 관찰 · Esc 전체 보기'):performance.now()<notice?'먹이를 뿌렸어요 · 물고기들이 모여듭니다':['드래그로 회전　·　휠로 확대　·　생물·물레방앗간 클릭','추적 중　·　드래그로 회전　·　Esc 전체 보기','물고기 시점　·　드래그로 둘러보기　·　Esc 전체 보기'][mode]
 if(hint.textContent!==msg)hint.textContent=msg
 R.render(S,C);requestAnimationFrame(loop)}
 loop()
+
 
 
