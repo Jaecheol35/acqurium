@@ -212,15 +212,38 @@ float bend(float x){
 `
 function surface(parent,grid,n,kind){
 let coords=[],uv=[],tri=[],opacity=[]
-for(let a=0;a<grid.length;a++)for(let b=0;b<=n;b++){
-let [x,y,z,alpha]=grid[a](b/n)
-coords.push((x-(parent===tail?start:mid))*unit,(cy-y)*unit,z*unit)
-uv.push(x/1254,1-y/1254);opacity.push(alpha)
-let q=a*(n+1)+b;if(a&&b)tri.push(q-n-2,q-1,q,q-n-2,q,q-n-1)}
+// Weld the dorsal seam and terminate the two ends with shared pole vertices.
+const closed=index===0&&kind===0
+const stride=closed?n:n+1
+for(let a=0;a<grid.length;a++)for(let b=0;b<stride;b++){
+ const [x,y,z,alpha]=grid[a](b/n)
+ coords.push((x-(parent===tail?start:mid))*unit,(cy-y)*unit,z*unit)
+ let tx=x,ty=y
+ if(closed){
+  const nose=T.MathUtils.smoothstep(x,574,615)
+  tx-=nose*13+7*T.MathUtils.smoothstep(x,500,560)*(1-T.MathUtils.smoothstep(y,236,266))
+  if(y<240&&x>440)ty+=12*T.MathUtils.smoothstep(x,440,480)*(1-T.MathUtils.smoothstep(y,215,240))
+  ty=T.MathUtils.lerp(ty,318,nose*.35)
+ }
+ uv.push(tx/1254,1-ty/1254);opacity.push(alpha)
+ const q=a*stride+b,r=a*stride+(b+1)%stride
+ if(a&&(closed||b<n))tri.push(q-stride,q,r,r-stride,q-stride,r)
+}
+if(closed){
+ for(const front of [false,true]){
+  const base=front?(grid.length-1)*stride:0,pole=coords.length/3
+  coords.push(((front?615:136)-mid)*unit,(cy-(front?318.5:326))*unit,0)
+  uv.push((front?601:141)/1254,1-(front?318:326)/1254);opacity.push(1)
+  for(let j=0;j<n;j++){
+   const u=base+j,w=base+(j+1)%n
+   if(front)tri.push(u,pole,w);else tri.push(w,pole,u)
+  }
+ }
+}
 let geo=new T.BufferGeometry()
 for(let [name,data,size] of [['position',coords,3],['uv',uv,2],['density',opacity,1]])geo.setAttribute(name,new T.Float32BufferAttribute(data,size))
 geo.setIndex(tri);geo.computeVertexNormals()
-let m=new T.MeshStandardMaterial({map:atlas,side:T.DoubleSide,roughness:.51,transparent:!!kind,depthWrite:!kind,alphaTest:kind?.09:.44})
+let m=new T.MeshStandardMaterial({map:atlas,side:T.DoubleSide,roughness:.51,transparent:!!kind,depthWrite:!kind,alphaTest:closed?0:kind?.09:.44})
 m.forceSinglePass=true
 m.customProgramCacheKey=()=>kind+'-'+index
 m.onBeforeCompile=s=>{
@@ -237,16 +260,24 @@ transformed.xz=vec2(position.x,bend(axial))+rot*vec2(0.,position.z);`)
 s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb=mix(gl_FragColor.rgb,diffuseColor.rgb*0.78,0.48);');s.fragmentShader='varying float dens;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
 ${index===4?'float lum=dot(diffuseColor.rgb,vec3(.26,.58,.16));if(distance(vMapUv*1254.,vec2(1144.,965.))>23.)diffuseColor.rgb=vec3(1.,.74,.018)*(.68+.55*lum);':''}
 ${kind?'diffuseColor.a*=clamp(dens+.15*pow(.5+.5*sin(vMapUv.x*1400.+vMapUv.y*310.),5.),.2,1.);':''}
-diffuseColor.rgb*=1.21;`)}
+${closed?'diffuseColor.rgb=mix(vec3(.95,.188,.008),diffuseColor.rgb,smoothstep(.69,.98,diffuseColor.a));diffuseColor.a=1.;':''}
+  diffuseColor.rgb*=1.21;`)}
 let mesh=obj(parent,geo,m,0,0,0);mesh.layers.enable(1);mesh.userData.id=id;targets.push(mesh);return mesh}
 // Elliptical cross sections with photographic UVs shared by both flanks
 let curve=new T.CatmullRomCurve3(rows.map(([x,a,b])=>v(x,a,b)))
 let rings=Array.from({length:73},(_,j)=>{
-let {x,y:a,z:b}=curve.getPoint(j/72),k=Math.max(1,rows.findIndex(r=>r[0]>=x)),r=rows[k-1],s=rows[k],d=T.MathUtils.lerp(r[3],s[3],(x-r[0])/(s[0]-r[0]))
+let {x,y:a,z:b}=curve.getPoint(j/72),k=x>=end?rows.length-1:Math.max(1,rows.findIndex(r=>r[0]>=x)),r=rows[k-1],s=rows[k],d=T.MathUtils.lerp(r[3],s[3],(x-r[0])/(s[0]-r[0]))
 return u=>[x,(a+b)/2-(b-a)*.5*Math.cos(u*2*pi),d*Math.sin(u*2*pi),1]})
+if(i===0){
+ // Taper the caudal peduncle into the fin instead of leaving a flat cut.
+ for(let j=1;j<=5;j++){
+  const t=j*pi/12
+  rings.unshift(u=>[144-8*Math.sin(t),326-48*Math.cos(t)*Math.cos(u*2*pi),12*Math.cos(t)*Math.sin(u*2*pi),1])
+ }
+}
 surface(g,rings,40,0)
 for(let side of [1,2]){
-let strip=rows.map(r=>u=>[r[0],T.MathUtils.lerp(r[side]+(side===1?3:-3),r[side+3]??r[side],u),Math.sin(u*pi)*3,.95-u*(i>1?.31:.44)])
+let strip=(i===0?rows.slice(0,10):rows).map(r=>u=>[r[0],T.MathUtils.lerp(r[side]+(side===1?3:-3),r[side+3]??r[side],u),Math.sin(u*pi)*3,.95-u*(i>1?.31:.44)])
 if(i===0||i>1){
 const ends=[
 [[151,224,250],[160,203,264],[178,190,278]],
@@ -258,9 +289,9 @@ const lower=[[[157,405,409],[163,390,425],[178,374,432]],[],[[81,1080,1095],[91,
 let extra=(side===1?ends:lower)[i].map(([x,a,b])=>u=>[x,side===1?b+(a-b)*u:a+(b-a)*u,3*Math.sin(u*pi),.88-.19*u])
 strip.splice(0,1,...extra)}
 surface(g,strip,16,1)}
-surface(tail,tails[i].map(([x,a,b])=>u=>[x,a+(b-a)*u,3*Math.sin(pi*u),i>1?.39+.28*Math.sin(pi*u):.57+.26*Math.sin(pi*u)]),24,2)
+surface(tail,(i===0?[...tails[i],[151,282,370]]:tails[i]).map(([x,a,b])=>u=>[x,a+(b-a)*u,3*Math.sin(pi*u),i>1?.39+.28*Math.sin(pi*u):.57+.26*Math.sin(pi*u)]),24,2)
 // Pectoral fans, hinged just behind each gill. UVs follow the rays in the atlas.
-const [ox,oy,depth,ex,ey,span]=[[449,340,60,357,336,62],[1082,375,54,1000,330,47],[406,1016,44,312,1018,48],[1072,1000,41,988,1000,41]][i]
+const [ox,oy,depth,ex,ey,span]=[[449,340,53,357,336,62],[1082,375,54,1000,330,47],[406,1016,44,312,1018,48],[1072,1000,41,988,1000,41]][i]
 for(const side of [-1,1]){
  const hinge=group(g,(ox-mid)*unit,(cy-oy)*unit,side*depth*unit)
  const geo=new T.PlaneGeometry(1,1,14,18),pos=geo.attributes.position,uv=geo.attributes.uv
