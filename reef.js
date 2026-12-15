@@ -653,8 +653,43 @@ const watermill=makeMill()
  const trunk=obj(root,body,spotted(true),0,0,0)
  trunk.frustumCulled=false;trunk.layers.enable(1)
  head.traverse(o=>{if(o.isMesh)o.layers.enable(1)})
- const path=new T.CatmullRomCurve3([[.96,.245,-.21],[.96,.245,.07],[.893,.25,.184],[.73,.275,.313],[.43,.36,.35],[.31,.5,.29],[.50,.59,.235],[.84,.56,.266],[1.16,.456,.31],[1.24,.31,.255],[1.08,.244,.16],[.96,.245,.05],[.96,.245,-.205]].map(a=>v(...a)))
- path.arcLengthDivisions=600
+﻿ // Keep the tunnel approach fixed, and choose a new open-water course per outing.
+ const courses=[
+  [[.68,.29,.33],[.45,.37,.365],[.345,.51,.29],[.54,.60,.198],[.87,.58,.22],[1.13,.46,.315]],
+  [[.65,.41,.322],[.43,.62,.215],[.22,.75,.02],[.035,.78,-.15],[-.18,.695,-.19],[-.15,.61,.105],[.24,.635,.305],[.68,.75,.265],[1.04,.65,.20],[1.25,.485,.275]],
+  [[.61,.285,.355],[.22,.30,.366],[-.18,.26,.36],[-.575,.32,.35],[-.915,.43,.336],[-1.16,.585,.25],[-1.02,.713,.05],[-.59,.685,-.06],[-.12,.56,.01],[.31,.51,.16],[.75,.63,.22],[1.11,.52,.28]],
+  [[.66,.34,.346],[.36,.49,.32],[.04,.57,.185],[-.29,.52,.195],[-.54,.63,.07],[-.42,.77,-.15],[-.08,.765,-.22],[.33,.639,-.08],[.73,.73,.03],[1.07,.713,.18],[1.275,.52,.286]]
+ ]
+ const tunnel=[[.96,.245,-.21],[.96,.245,.07],[.893,.25,.184]]
+ const home=[[1.24,.31,.255],[1.08,.244,.16],[.96,.245,.05],[.96,.245,-.205]]
+ function makeCourse(points){
+  const curve=new T.CatmullRomCurve3([...tunnel,...points,...home].map(a=>v(...a)))
+  curve.arcLengthDivisions=1000
+  return curve
+ }
+ const resting=makeCourse(courses[0])
+ let path=resting,length=path.getLength(),bag=[],last=-1,stroke=0,phase=0,speed=.18
+ let cruise=.18,amplitude=1,waves=10,tempo=5.8,glide=.5,slowdown=.6,nextTrip=1
+ function launch(){
+  if(!bag.length){
+   bag=courses.map((_,k)=>k)
+   for(let i=bag.length-1;i>0;i--){
+    const j=Math.floor(rand(0,i+1));[bag[i],bag[j]]=[bag[j],bag[i]]
+   }
+   if(bag.at(-1)===last)[bag[0],bag[bag.length-1]]=[bag.at(-1),bag[0]]
+  }
+  last=bag.pop()
+  const drift=rand(-.032,.032),rise=rand(-.036,.034)
+  path=makeCourse(courses[last].map(([x,y,z])=>[
+   x+rand(-.035,.035),y+rise+rand(-.018,.018),
+   y<.49?clamp(z+rand(-.017,.017),.303,.372):z+drift+rand(-.026,.026)
+  ]))
+  length=path.getLength()
+  cruise=rand(.178,.249);speed=.105;phase=rand(0,2*pi)
+  amplitude=rand(.78,1.19);waves=rand(8.4,11.6);tempo=rand(4.7,6.2)
+  glide=rand(.27,.71);slowdown=rand(.45,.85)
+ }
+
  // The two copies of each seam vertex must share the same lighting normal.
  function smoothRidge(geo,count){
   geo.computeVertexNormals()
@@ -666,7 +701,7 @@ const watermill=makeMill()
    n.setXYZ(a,x/r,y/r,z/r);n.setXYZ(b,x/r,y/r,z/r)
   }
  }
- const length=path.getLength(),span=.60,centers=Array.from({length:segments+1},()=>v())
+ const span=.60,centers=Array.from({length:segments+1},()=>v())
  const along=v(),across=v(),vertical=v(),frame=new T.Matrix4(),focus=v(),point=v()
  let state='peek',age=0,visits=0,wait=5,travel=0,wide=0
  function update(dt,t){
@@ -680,14 +715,28 @@ const watermill=makeMill()
    if(age>2){state='hidden';age=0;wait=rand(3,6)}
   }else if(state==='hidden'){
    travel=.06
-   if(age>wait){state=++visits%3===1?'swim':'emerge';age=0}
+   if(age>wait){
+    if(++visits>=nextTrip){
+     launch();state='swim';nextTrip=visits+2+Math.floor(rand(0,3))
+    }else{path=resting;length=path.getLength();state='emerge'}
+    age=0
+   }
   }else if(state==='emerge'){
    travel=.06+.358*smooth(age,0,2.6)
    if(age>2.6){state='peek';age=0;wait=rand(4,8)}
   }else{
-   travel=.06+age*.185
+   const progress=travel/length
+   const coast=Math.exp(-(((progress-glide)*length/.205)**2))
+   const burst=Math.exp(-(((progress-glide)*length-.53)**2)/.085)
+   const pace=cruise*(1+.13*Math.sin(phase+age*1.45)+.22*burst)*(1-slowdown*coast)
+   const approach=smooth(travel,length-.56,length-.18)
+   speed+=(pace*(1-.26*approach)-speed)*(1-Math.exp(-dt*3.3))
+   travel+=dt*speed
    if(travel>length+span){state='hidden';travel=.06;age=0;wait=rand(3,6)}
   }
+  const swimming=state==='swim'
+  const effort=swimming?clamp(speed/cruise,.26,1.36):.8
+  stroke+=dt*(swimming?tempo*(.42+.58*effort):4.1)
   jaw.rotation.z=-.049-.34*(.5+.5*Math.sin(3.25*t+.3*Math.sin(t)))
   flexThroat()
   let first=segments+1,last=-1
@@ -695,9 +744,11 @@ const watermill=makeMill()
    const u=i/segments,d=travel-u*span,c=centers[i]
    path.getPointAt(clamp(d/length,0,1),c)
    const outside=smooth(c.z,.025,.23)
-   c.z+=outside*(.011+.038*u)*Math.sin(5.8*t-10*u)
-   c.y+=outside*.012*Math.sin(3*t-8*u)
-   c.x+=outside*.013*Math.sin(t*2.1-u*7)
+   const beat=stroke-(swimming?waves:9)*u
+   const flex=outside*(swimming?amplitude:1)*(.6+.4*effort)
+   c.z+=flex*(.008+.035*u)*Math.sin(beat)
+   c.y+=flex*(.008+.008*u)*Math.sin(beat*.62+phase)
+   c.x+=flex*.012*Math.sin(beat*.49+phase)+outside*.009*Math.sin(t*1.37+phase-u*4)
    if(d>.012&&d<length-.012){first=Math.min(i,first);last=i}
   }
   head.visible=travel<length-.02&&travel>.018&&state!=="hidden"
@@ -705,9 +756,11 @@ const watermill=makeMill()
    const c=centers[i],u=i/segments
    along.subVectors(centers[Math.max(0,i-1)],centers[Math.min(segments,i+1)]).normalize()
    if(!along.lengthSq())along.set(0,0,1)
-   across.crossVectors(along,up).normalize();vertical.crossVectors(across,along)
+   across.crossVectors(along,up).normalize()
+   if(swimming)across.applyAxisAngle(along,.17*Math.sin(stroke*.41-u*3+phase)*smooth(c.z,.035,.18))
+   vertical.crossVectors(across,along)
    if(!i){head.position.copy(c);head.quaternion.setFromRotationMatrix(frame.makeBasis(along,vertical,across))}
-   const ripple=Math.sin(t*4.7-u*16)+.38*Math.sin(t*7-u*25)
+   const ripple=Math.sin(stroke*.86-u*16)+.38*Math.sin(stroke*1.24-u*25)
    for(let j=0;j<=ribs;j++){
     const k=i*(ribs+1)+j,alt=crest[3*k+1],side=crest[3*k+2]
     const tip=(.5+.5*Math.cos(2*pi*j/ribs))**2*smooth(u,.035,.20)*(1-smooth(u,.62,1))

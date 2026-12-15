@@ -1,0 +1,36 @@
+﻿ // Keep the tunnel approach fixed, and choose a new open-water course per outing.
+ const courses=[
+  [[.68,.29,.33],[.45,.37,.365],[.345,.51,.29],[.54,.60,.198],[.87,.58,.22],[1.13,.46,.315]],
+  [[.65,.41,.322],[.43,.62,.215],[.22,.75,.02],[.035,.78,-.15],[-.18,.695,-.19],[-.15,.61,.105],[.24,.635,.305],[.68,.75,.265],[1.04,.65,.20],[1.25,.485,.275]],
+  [[.61,.285,.355],[.22,.30,.366],[-.18,.26,.36],[-.575,.32,.35],[-.915,.43,.336],[-1.16,.585,.25],[-1.02,.713,.05],[-.59,.685,-.06],[-.12,.56,.01],[.31,.51,.16],[.75,.63,.22],[1.11,.52,.28]],
+  [[.66,.34,.346],[.36,.49,.32],[.04,.57,.185],[-.29,.52,.195],[-.54,.63,.07],[-.42,.77,-.15],[-.08,.765,-.22],[.33,.639,-.08],[.73,.73,.03],[1.07,.713,.18],[1.275,.52,.286]]
+ ]
+ const tunnel=[[.96,.245,-.21],[.96,.245,.07],[.893,.25,.184]]
+ const home=[[1.24,.31,.255],[1.08,.244,.16],[.96,.245,.05],[.96,.245,-.205]]
+ function makeCourse(points){
+  const curve=new T.CatmullRomCurve3([...tunnel,...points,...home].map(a=>v(...a)))
+  curve.arcLengthDivisions=1000
+  return curve
+ }
+ const resting=makeCourse(courses[0])
+ let path=resting,length=path.getLength(),bag=[],last=-1,stroke=0,phase=0,speed=.18
+ let cruise=.18,amplitude=1,waves=10,tempo=5.8,glide=.5,slowdown=.6,nextTrip=1
+ function launch(){
+  if(!bag.length){
+   bag=courses.map((_,k)=>k)
+   for(let i=bag.length-1;i>0;i--){
+    const j=Math.floor(rand(0,i+1));[bag[i],bag[j]]=[bag[j],bag[i]]
+   }
+   if(bag.at(-1)===last)[bag[0],bag[bag.length-1]]=[bag.at(-1),bag[0]]
+  }
+  last=bag.pop()
+  const drift=rand(-.032,.032),rise=rand(-.036,.034)
+  path=makeCourse(courses[last].map(([x,y,z])=>[
+   x+rand(-.035,.035),y+rise+rand(-.018,.018),
+   y<.49?clamp(z+rand(-.017,.017),.303,.372):z+drift+rand(-.026,.026)
+  ]))
+  length=path.getLength()
+  cruise=rand(.178,.249);speed=.105;phase=rand(0,2*pi)
+  amplitude=rand(.78,1.19);waves=rand(8.4,11.6);tempo=rand(4.7,6.2)
+  glide=rand(.27,.71);slowdown=rand(.45,.85)
+ }
