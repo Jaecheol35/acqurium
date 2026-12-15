@@ -28,13 +28,15 @@ vec3 b=m*a*.49,c=m*b*.46,d=m*c*.44;
 float f=min(length(fract(b)-.5),min(length(fract(c)-.5),length(fract(d)-.5)));
 return pow(clamp(f*1.83,0.,1.),6.);}
 `
+const rockMap=new T.TextureLoader().load('__STONE__')
+rockMap.wrapS=rockMap.wrapT=T.RepeatWrapping;rockMap.colorSpace=T.SRGBColorSpace
 function reefMaterial(code){
 const m=new T.MeshStandardMaterial({vertexColors:true,roughness:.83})
 m.customProgramCacheKey=()=>code
 m.onBeforeCompile=s=>{
 s.uniforms.t=clock
 s.vertexShader='varying vec3 w;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nw=position;')
-s.fragmentShader='uniform float t;varying vec3 w;\n'+noiseGL+s.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n'+code+'\ndiffuseColor.rgb*=1.+vec3(.65,1.05,1.12)*lightNet(w,t);')
+s.uniforms.rockMap={value:rockMap};s.fragmentShader='uniform sampler2D rockMap;uniform float t;varying vec3 w;\n'+noiseGL+s.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n'+code+'\ndiffuseColor.rgb*=1.+vec3(.65,1.05,1.12)*lightNet(w,t);')
 };return m}
 
 const sphere=new T.SphereGeometry(1,24,16),low=new T.IcosahedronGeometry(1,0),mats=new Map()
@@ -70,14 +72,14 @@ const tube=new T.CylinderGeometry(.72,1,1,6),up=v(0,1,0)
 function twig(a,b,r,c){stamp(tube,c,a.clone().lerp(b,.5),[r,a.distanceTo(b),r],new T.Quaternion().setFromUnitVectors(up,b.clone().sub(a).normalize()))}
 for(let i=0;i<1250;i++){let r=rand(.002,.012);stamp(low,[0xecdaac,0xa69483,0xfff3cd,0x948d87][i%4],v(rand(-1.48,1.48),.051,rand(-.48,.48)),[r,r*.55,r*.8])}
 function branch(p,r,n,c){let b=p.clone().add(v(rand(-1,1),rand(.7,1.6),rand(-.6,.6)).multiplyScalar(r));twig(p,b,r*.19,c);stamp(low,c,b,[r*.18,r*.18,r*.18]);if(n)for(let i=0;i<3;i++)branch(b,r*.75,n-1,c)}
-let anems=[]
+let anems=[],sites=[]
 function stone(){
-let geo=new T.IcosahedronGeometry(1,7),p=geo.attributes.position,seed=rand(0,200)
+let geo=new T.IcosahedronGeometry(1,10),p=geo.attributes.position,seed=rand(0,200)
 for(let i=0;i<p.count;i++){
 let a=v().fromBufferAttribute(p,i),{x,y,z}=a
 geo.attributes.normal.setXYZ(i,x+.13*Math.cos(11*z+seed+3*x),y+.12*Math.sin(12*x+seed),z+.16*Math.cos(y*13+seed));a.multiplyScalar(1+.13*Math.sin(x*6+seed)*Math.cos(7*y+z*4)+.078*Math.cos(11*z+seed+3*x)*Math.sin(y*12)+.05*Math.cos(24*x+y*18+seed)*Math.sin(z*21))
 p.setXYZ(i,...a)}
-return geo}
+geo.computeVertexNormals();let n=geo.attributes.normal;for(let i=0;i<p.count;i++){let blend=v().fromBufferAttribute(n,i).lerp(v().fromBufferAttribute(p,i).normalize(),.48).normalize();n.setXYZ(i,...blend)}return geo}
 const shadeCanvas=document.createElement('canvas');shadeCanvas.width=shadeCanvas.height=128
 let ctx=shadeCanvas.getContext('2d'),grad=ctx.createRadialGradient(64,64,0,64,64,64)
 grad.addColorStop(0,'rgba(0,12,24,.94)');grad.addColorStop(.56,'rgba(0,18,24,.58)');grad.addColorStop(1,'rgba(0,25,35,0)');ctx.fillStyle=grad;ctx.fillRect(0,0,128,128)
@@ -88,29 +90,63 @@ obj(S,new T.PlaneGeometry(r*3.4,r*2.7),shade,x,.059,z).rotation.x=-pi/2;for(let 
 stamp(stone(),[0x394859,0x63596a,0x475967,0x365662,0x796279][i%5],v(x+dx,.045+h*k*.4,z+dz),[r*k,h*k*.65,r*k*.84],new T.Quaternion().setFromEuler(new T.Euler(rand(-.2,.2),rand(0,6),rand(-.3,.3))))}
 branch(v(x-.065,h*.8,z-.055),.065,4,[0xff775b,0xca7bfa,0xffae49,0xe95079][anems.length%4])
 let base=v(x+.04,h+.035,z+.038),c=[0xfd649d,0x61f6b1,0xffa854,0xbd82ff][anems.length%4]
-ball(S,c,...base,.077,.03,.07)
-let tent=new T.InstancedMesh(new T.SphereGeometry(1,9,10),tentacleMaterial(c),65);S.add(tent);anems.push({base,tent})
+sites.push(v(x-.02,.045+h*.72,.49))
+ball(S,new T.MeshStandardMaterial({color:c,roughness:.32}),...base,.061,.039,.056)
+ball(S,0x823b31,base.x,base.y+.039,base.z,.013,.005,.008)
+let tent=new T.InstancedMesh(new T.SphereGeometry(1,8,16),tentacleMaterial(c),128);S.add(tent);anems.push({base,tent})
 }
 let reef=obj(S,mergeGeometries(pieces),reefMaterial(`
 float n=noise3(w*25.)*.48+noise3(w*69.)*.3+noise3(w*181.)*.22;
 float pores=noise3(w*330.);
 if(max(max(vColor.r,vColor.g),vColor.b)<.32){
-vec3 base=mix(diffuseColor.rgb,vec3(.174,.067,.105),smoothstep(.51,.69,n));
-base=mix(base,vec3(.058,.108,.076),smoothstep(.58,.75,noise3(w*36.)));
-diffuseColor.rgb=base*(.45+1.28*n)*(.63+.69*pores)*(.48+.52*smoothstep(.04,.19,w.y));
+vec3 weights=pow(abs(normalize(cross(dFdx(w),dFdy(w)))),vec3(3.));
+weights/=dot(weights,vec3(1.));
+vec3 p=w*2.95;
+vec3 stone=texture2D(rockMap,p.yz).rgb*weights.x+texture2D(rockMap,p.xz).rgb*weights.y+texture2D(rockMap,p.xy).rgb*weights.z;
+diffuseColor.rgb=stone*(.57+.51*n)*(.48+.52*smoothstep(.04,.19,w.y));
 }else diffuseColor.rgb*=.69+.6*pores;
 `));reef.castShadow=reef.receiveShadow=true;pieces=[]
+// Sample exposed faces so grazing targets and turf share the same surface.
+const patches=[]
+reef.updateMatrixWorld()
+for(let origin of sites){
+ const hit=new T.Raycaster(origin,v(0,0,-1)).intersectObject(reef)[0]
+ if(!hit||hit.point.z>.206||hit.point.y<.143)continue
+ const point=hit.point,patch=group(S,...point),blades=[]
+ for(let j=0;j<390;j++){
+  let a=rand(0,2*pi),r=Math.sqrt(rand())*.039,x=Math.cos(a)*r,y=Math.sin(a)*r*.63
+  let blade=new T.ConeGeometry(rand(.0008,.0026),rand(.008,.021),4)
+  blade.rotateX(rand(.44,1.33));blade.rotateZ(rand(-.65,.65))
+  blade.translate(x,y,rand(-.006,.002)-r*.13)
+  let arr=[],col=new T.Color([0x5a821d,0x95bb27,0x395f12,0x789923,0xa6bb3e][j%5])
+  for(let k=0;k<blade.attributes.position.count;k++)arr.push(...col.toArray())
+  blade.setAttribute('color',new T.Float32BufferAttribute(arr,3));blades.push(blade)
+ }
+ obj(patch,mergeGeometries(blades),new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide}),0,0,0)
+ patches.push({patch,point,owner:null})
+}
 const dummy=new T.Object3D()
 function tentacleMaterial(c){
 let m=new T.MeshStandardMaterial({color:c,roughness:.33})
 m.onBeforeCompile=s=>{s.uniforms.t=clock;s.vertexShader='uniform float t; varying float tip;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
 tip=position.y*.5+.5;
-transformed.xz*=.73+.72*smoothstep(.66,.92,tip);
-transformed.x+=tip*tip*2.3*sin(t*1.75+instanceMatrix[3].x*41.+tip*3.);
+transformed.xz*=(.75-.43*tip)+1.15*smoothstep(.69,.91,tip);
+transformed.x+=tip*tip*4.3*sin(t*1.75+instanceMatrix[3].x*41.+tip*3.);
 transformed.z+=tip*1.5*cos(t+instanceMatrix[3].z*45.+tip*4.);`);s.fragmentShader='varying float tip;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-diffuseColor.rgb=mix(diffuseColor.rgb*(.25+.85*tip),vec3(.96,1.,.67),smoothstep(.79,.99,tip)*.68);`)}
+diffuseColor.rgb=mix(diffuseColor.rgb*(.25+.85*tip),vec3(.96,1.,.67),smoothstep(.72,.97,tip)*.61+.08*sin(tip*35.));`)}
 return m}
-function sway(t){for(let {base,tent} of anems){for(let i=0;i<65;i++){let a=i*2.4,r=Math.sqrt(i/65),l=.038+.015*Math.sin(i*23);dummy.position.copy(base).add(v(.073*r*Math.cos(a)+.009*Math.sin(t*2+i*.1),l*.8,.065*r*Math.sin(a)));dummy.rotation.set(r*.7*Math.sin(a),0,-r*.7*Math.cos(a)-.25*Math.sin(t*2+i*.1));dummy.scale.set(.006,l,.006);dummy.updateMatrix();tent.setMatrixAt(i,dummy.matrix)}tent.instanceMatrix.needsUpdate=true}}
+function sway(t){
+ for(let {base,tent} of anems){
+  for(let i=0;i<128;i++){
+   let a=i*2.39996,r=Math.sqrt((i+8)/136),l=.042+.011*Math.sin(i*23)+.006*Math.cos(t*1.4+i)
+   dummy.rotation.set(r*.9*Math.sin(a),0,-r*.9*Math.cos(a)-.095*Math.sin(t*1.7+a))
+   dummy.position.set(.048*r*Math.cos(a),.022,.045*r*Math.sin(a)).add(base).addScaledVector(up.clone().applyQuaternion(dummy.quaternion),l*.81)
+   dummy.scale.set(.0056,l,.0056);dummy.updateMatrix();tent.setMatrixAt(i,dummy.matrix)
+  }
+  tent.instanceMatrix.needsUpdate=true
+ }
+ for(let {patch} of patches)patch.scale.y+=(1-patch.scale.y)*.003
+}
 const fishes=[],shrimp=[],food=[],targets=[]
 ﻿const names=['흰동가리','블루탱','커퍼밴드 나비고기','진주비늘 나비고기','옐로탱']
 const atlas=new T.TextureLoader().load('__ATLAS__')
@@ -216,24 +252,62 @@ let dir=j%3?1:-1
 g.rotation.set(0,dir===1?0:pi,0,'YZX')
   fishes.push({g,...rig,vel:v(dir*.13,0,0),goal:null,time:0,turn:0,lift:0,beat:j*1.71,speed:.13})
 pick.add(new Option(names[i]+'  '+String(1+Math.floor(j/5)).padStart(2,'0'),j))}
+const shell=new T.MeshStandardMaterial({color:0xe83316,roughness:.22}),ivory=new T.MeshStandardMaterial({color:0xfff9d8,roughness:.27})
+const glass=new T.MeshStandardMaterial({color:0xffb976,roughness:.16,transparent:true,opacity:.27,depthWrite:false})
+function filament(g,pts,r,c){return obj(g,new T.TubeGeometry(new T.CatmullRomCurve3(pts),14,r,5,false),c,0,0,0)}
+shell.onBeforeCompile=s=>{
+s.vertexShader='varying vec3 skin;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nskin=position;')
+s.fragmentShader=noiseGL+'varying vec3 skin;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+float spot=noise3(skin*37.);
+float edge=smoothstep(.56,.76,abs(skin.x));
+diffuseColor.rgb*=.51+.51*noise3(skin*17.)+.37*spot;
+diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.,.72,.39),.38*edge+.64*smoothstep(.72,.91,spot));
+diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.96,.79,.56),smoothstep(.8,.92,skin.y+.06*sin(skin.x*17.)));`)}
 for(let j=0;j<6;j++){
-let g=group(S,-1.18+j*.46,.071,.34+.06*Math.sin(j))
-for(let i=0;i<8;i++)ball(g,i%3===1?0xffeed7:0xf54524,.024-i*.009,.012*Math.sin(i*.58),0,.009,.009,.008)
-for(let k of [-1,1]){ball(g,0x111111,.032,.007,.006*k,.003,.003,.003)
-for(let i=0;i<5;i++)ball(g,0xff874c,.02-i*.008,-.009,.009*k,.001,.015,.001).rotation.x=-k*.7
-let line=new T.BufferGeometry().setFromPoints([v(.025,0,0),v(.05,.021,.012*k),v(.098,.034,.04*k)])
-g.add(new T.Line(line,new T.LineBasicMaterial({color:0xffd9b4})))}
-shrimp.push({g,x:g.position.x})}
+ let g=group(S,-1.08+j*.435,.077,.364+.024*Math.sin(j)),legs=[],feelers=[]
+ obj(g,new T.PlaneGeometry(.124,.056),shade,0,-.019,0).rotation.x=-pi/2
+ ball(g,shell,.016,.004,0,.023,.011,.01)
+ ball(g,glass,.017,.003,0,.024,.012,.011)
+ for(let n=0;n<7;n++){
+  let x=-.004-n*.006,y=.007-.0005*n*n,k=1-n*.078
+  let segment=ball(g,n===5?ivory:shell,x,y,0,.0075,.011*k,.01*k)
+  segment.rotation.z=n*.125
+  ball(g,ivory,x,y+.009*k,0,.006,.0022,.0029)
+  for(let side of [-1,1])ball(g,0xffae59,x,y-.003,.009*k*side,.002,.002,.001)
+ }
+ for(let k=-2;k<=2;k++){
+  let fan=ball(g,k%2?ivory:shell,-.048,-.012,k*.0038,.011,.0015,.0038)
+  fan.rotation.y=k*.31;fan.rotation.z=.26
+ }
+ filament(g,[v(-.01,.016,0),v(.021,.015,0),v(.047,.012,0)],.002,ivory)
+ for(let side of [-1,1]){
+  ball(g,0x160c0a,.033,.011,.008*side,.0034,.0036,.0035)
+  ball(g,0xffffff,.034,.0125,.0108*side,.0009,.0009,.0009)
+  filament(g,[v(.027,-.003,.005*side),v(.036,-.01,.014*side),v(.05,-.014,.012*side)],.00125,ivory)
+ for(let sign of [-1,1])filament(g,[v(.049,-.014,.012*side),v(.054,-.014+sign*.002,.012*side),v(.059,-.015,.012*side)],.00087,shell)
+ for(let n=0;n<5;n++){
+   let joint=group(g,.025-.006*n,-.002,side*.006)
+   filament(joint,[v(),v(.005,.002,.011*side),v(.003,-.009,.017*side),v(.012-.004*n,-.022,.021*side)],.00093,ivory)
+   legs.push({joint,side,n})
+  }
+  for(let n=0;n<2;n++){
+   let root=group(g,.033,.006,side*.005)
+   filament(root,[v(),v(.026,.029,.014*side),v(.059,.044,.035*side),v(.108-.032*n,.029+n*.036,.061*side)],.00062,ivory)
+   feelers.push({root,side,n})
+  }
+ }
+ shrimp.push({g,x:g.position.x,legs,feelers})}
 let dots=new T.BufferGeometry(),xyz=new Float32Array(1100*3)
 for(let i=0;i<xyz.length;i+=3)xyz.set([rand(-1.48,1.48),rand(),rand(-.49,.49)],i)
 dots.setAttribute('position',new T.BufferAttribute(xyz,3));S.add(new T.Points(dots,new T.PointsMaterial({size:.003,color:0xc1ffff,transparent:true,opacity:.45})))
+let specimen=null
 let mode=0,yaw=0,pitch=.095,zoom=1,drag,notice=0,buttons=[...document.querySelectorAll('footer button')]
-function view(i){mode=i;yaw=0;pitch=i===2?0:.095;zoom=1;buttons.forEach((b,j)=>b.classList.toggle('active',j===i));notice=0}
+function view(i){specimen=null;mode=i;yaw=0;pitch=i===2?0:.095;zoom=1;buttons.forEach((b,j)=>b.classList.toggle('active',j===i));notice=0}
 buttons.forEach((b,i)=>b.onclick=()=>view(i));$('#reset').onclick=()=>view(0);pick.onchange=()=>view(mode||1)
 $('#feed').onclick=()=>{if(food.length>72)return;let x=rand(-.76,.76);for(let i=0;i<24;i++)food.push(ball(S,0xffa132,x+rand(-.22,.22),rand(.91,.99),rand(.16,.38),.006,.006,.006));notice=performance.now()+2500}
 canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,yaw,pitch,mode]}
 canvas.onpointermove=e=>{if(!drag)return;yaw=drag[2]-(e.clientX-drag[0])*.006;pitch=clamp(drag[3]+(e.clientY-drag[1])*.005,mode===2?-1.45:0,1.48)}
-canvas.onpointerup=e=>{if(drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<5){let ray=new T.Raycaster();ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},C);let hit=ray.intersectObjects(targets.filter(o=>fishes[o.userData.id].g.visible))[0];if(hit){pick.value=hit.object.userData.id;view(1)}}drag=null}
+canvas.onpointerup=e=>{if(drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<5){let ray=new T.Raycaster();ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},C);let hit=ray.intersectObjects([...targets.filter(o=>fishes[o.userData.id].g.visible),...shrimp.map(o=>o.g),...anems.map(o=>o.tent)],true)[0];if(hit&&hit.object.userData.id==null){view(1);specimen=shrimp.find(o=>o.g===hit.object.parent)||anems.find(o=>o.tent===hit.object);pitch=.28;zoom=specimen?.g?.position?.x!=null?.48:.76}else if(hit){pick.value=hit.object.userData.id;view(1)}}drag=null}
 canvas.onpointercancel=()=>drag=null
 canvas.onwheel=e=>zoom=clamp(zoom*Math.exp(e.deltaY*.001),.32,1.8)
 onkeydown=e=>{if(e.key==='Escape')view(0)}
@@ -242,7 +316,11 @@ function loop(){
 let dt=Math.min(timer.getDelta(),.06);t+=dt;clock.value=t;sway(t)
 for(let i=1;i<xyz.length;i+=3)xyz[i]=(xyz[i]+dt*.019)%1
 dots.attributes.position.needsUpdate=true
-shrimp.forEach(({g,x},i)=>{let a=t*.58+i;g.position.x=x+.154*Math.sin(a);g.position.y=.073+.003*Math.sin(16*a);g.rotation.y=pi/2*(1-Math.tanh(5*Math.cos(a)))})
+shrimp.forEach(({g,x,legs,feelers},i)=>{
+ let a=t*.39+i;g.position.x=x+.127*Math.sin(a);g.position.y=.077+.001*Math.sin(23*a);g.rotation.y=pi/2*(1-Math.tanh(5*Math.cos(a)))
+ for(let {joint,n,side} of legs){let phase=13*t+n*1.6+side*1.57;joint.rotation.z=.36*Math.sin(phase);joint.rotation.x=.19*side*Math.cos(phase)}
+ for(let {root,n,side} of feelers){root.rotation.y=side*.28*Math.sin(2*t+i+n);root.rotation.z=.21*Math.cos(t*2.8+i+side+n)}
+})
 for(let f of food)f.position.y-=dt*.061
 for(let [j,f] of fishes.entries()){
 let {g,vel,swim,fins}=f,p=g.position;g.visible=mode!==2||j!==+pick.value
@@ -250,6 +328,15 @@ if(t>f.time||!f.goal||p.distanceTo(f.goal)<.09){f.goal=v(rand(-1.28,1.28),rand(.
 let near=null,d=10
 for(let a of food){let l=p.distanceTo(a.position);if(l<d){near=a;d=l}}
 if(near&&d<.086){S.remove(near);food.splice(food.indexOf(near),1)}
+if(f.nextBite==null)f.nextBite=1+j*.63
+if(!near&&!food.length&&!f.site&&t>f.nextBite&&(j%5===1||j%5===4)){
+ f.site=patches.filter(a=>!a.owner).sort((a,b)=>p.distanceTo(a.point)-p.distanceTo(b.point))[0]
+ if(f.site){f.site.owner=f;f.arrived=0;f.deadline=t+14}
+}
+if(f.site&&(near||t>f.deadline)){
+ f.site.owner=null;f.site=null;f.nextBite=t+rand(9,23);f.goal=null
+ if(!near)f.goal=v(p.x*.82,.62,.32)
+}
 let aim=(near?.position||f.goal).clone().sub(p).normalize().multiplyScalar(near?.34:.115+.012*(j%5))
 for(let o of fishes){let delta=p.clone().sub(o.g.position),l=delta.length();if(l<.16&&l>0)aim.addScaledVector(delta,(.16-l)*1.35/l)}
 if(p.z<.19&&p.y<.59&&Math.abs(p.x)>.48){aim.z+=.22;aim.y+=.14}
@@ -261,6 +348,25 @@ for(const axis of ['x','z']){
  aim[axis]-=Math.sign(p[axis])*.41*T.MathUtils.smoothstep(Math.abs(p[axis]),edge-.15,edge)
 }
 aim.y+=.012*Math.sin(t*1.14+j)
+if(f.site){
+ const {point,patch}=f.site
+ const stage=point.clone().add(v(0,.062,.163))
+ if(!f.arrived&&p.distanceTo(stage)<.076){f.arrived=t;f.deadline=t+4.3}
+ if(f.arrived){
+  const age=t-f.arrived,press=age<1?0:Math.pow((1-Math.cos((age-1)*2*pi/.83))*.5,2)
+  const pitch=-.31-.18*press,len=g.scale.x
+  const target=point.clone().add(v(0,-Math.sin(pitch)*len+.009,Math.cos(pitch)*len+.049-.041*press))
+  const angle=pi/2-g.rotation.y
+  g.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*ease(5)
+  g.rotation.z+=(pitch-g.rotation.z)*ease(12);g.rotation.x*=Math.exp(-dt*6)
+  p.lerp(target,ease(14));f.speed=.024;f.turn=0;vel.set(0,0,0)
+  swim.value.set(swim.value.x+dt*5,.048,0)
+  for(let {hinge,side,stroke} of fins){hinge.rotation.y=side*(.64+.29*Math.sin(t*9));hinge.rotation.z=.24*Math.cos(t*9);stroke.value=t*9}
+  if(press>.7)patch.scale.y=Math.max(.43,patch.scale.y-dt*.7)
+  continue
+ }
+ aim.copy(stage).sub(p).clampLength(0,.177)
+}
 let diff=Math.atan2(-aim.z,aim.x)-g.rotation.y
 diff=Math.atan2(Math.sin(diff),Math.cos(diff))
 if(Math.abs(diff)>2.82&&Math.abs(f.turn)>.4)diff=Math.sign(f.turn)*Math.abs(diff)
@@ -293,11 +399,11 @@ vel.set(Math.cos(g.rotation.y)*forward,f.speed*Math.sin(g.rotation.z)+.052*f.lif
 p.addScaledVector(vel,dt);p.clamp(v(-1.36,.135,-.39),v(1.36,.91,.4))
 }
 for(let i=food.length-1;i>=0;i--)if(food[i].position.y<.064){S.remove(food[i]);food.splice(i,1)}
-let fish=fishes[+pick.value].g,focus=mode?fish.position:v(0,.48,0)
+let fish=fishes[+pick.value].g,focus=specimen?(specimen.g?.position||specimen.base.clone().add(v(0,.054,0))):mode?fish.position:v(0,.48,0)
 C.fov=mode===2?clamp(85*zoom,42,112):40;C.updateProjectionMatrix()
 if(mode===2){C.position.copy(focus);let dir=v(Math.cos(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.sin(yaw)*Math.cos(pitch)).applyQuaternion(fish.quaternion);C.lookAt(focus.clone().add(dir))}
 else{let dist=zoom*(mode?.49:Math.max(2.95,4.64/C.aspect)+.49);C.position.copy(focus).addScaledVector(v(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)),dist);C.lookAt(focus)}
-let msg=performance.now()<notice?'먹이를 뿌렸어요 · 물고기들이 모여듭니다':['드래그로 회전　·　휠로 확대　·　물고기를 눌러 추적','추적 중　·　드래그로 회전　·　Esc 전체 보기','물고기 시점　·　드래그로 둘러보기　·　Esc 전체 보기'][mode]
+let msg=specimen?(specimen.g?'새우 관찰 · Esc 전체 보기':'말미잘 관찰 · Esc 전체 보기'):performance.now()<notice?'먹이를 뿌렸어요 · 물고기들이 모여듭니다':['드래그로 회전　·　휠로 확대　·　생물을 눌러 관찰','추적 중　·　드래그로 회전　·　Esc 전체 보기','물고기 시점　·　드래그로 둘러보기　·　Esc 전체 보기'][mode]
 if(hint.textContent!==msg)hint.textContent=msg
 R.render(S,C);requestAnimationFrame(loop)}
 loop()

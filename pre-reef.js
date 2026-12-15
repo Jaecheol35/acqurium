@@ -1,0 +1,305 @@
+﻿import * as T from 'three'
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
+const $=s=>document.querySelector(s),pick=$('#pick'),hint=$('#hint'),R=new T.WebGLRenderer({antialias:true}),canvas=R.domElement,S=new T.Scene,C=new T.PerspectiveCamera(40,1,.003,30),v=(...a)=>new T.Vector3(...a),rand=(a=0,b=1)=>a+Math.random()*(b-a),pi=Math.PI,clamp=T.MathUtils.clamp
+document.body.prepend(canvas)
+R.setPixelRatio(Math.min(devicePixelRatio,1.6))
+onresize=()=>{R.setSize(innerWidth,innerHeight);C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix()};onresize()
+S.background=new T.Color(0x021625)
+S.fog=new T.FogExp2(0x007291,.098)
+S.add(new T.HemisphereLight(0xaffaff,0x83a3bd,1.32))
+const sun=new T.DirectionalLight(0xfff6da,2.1);sun.position.set(-1.5,5,1.2);S.add(sun)
+R.shadowMap.enabled=true;R.shadowMap.type=T.PCFSoftShadowMap
+sun.castShadow=true;sun.shadow.mapSize.set(2048,1024)
+Object.assign(sun.shadow.camera,{left:-1.7,right:1.7,top:1.15,bottom:-1.15,near:3,far:8})
+sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.002;sun.shadow.bias=-.00015
+let rim=new T.DirectionalLight(0x80edff,1.25);rim.position.set(1,2,-4);S.add(rim)
+const noiseGL=`
+float hash(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+float noise3(vec3 p){
+vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
+mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+1.),f.x),f.y),f.z);}
+float lightNet(vec3 w,float t){
+vec2 p=(w.xz+w.y*vec2(.31,-.24))*13.;
+p+=.64*sin(p.yx*1.43+t*.62)+.35*sin(p.xy*2.12-t*.53);
+vec3 a=vec3(p,t*.21);
+mat3 m=mat3(-2.,-1.,2.,3.,-2.,1.,1.,2.,2.);
+vec3 b=m*a*.49,c=m*b*.46,d=m*c*.44;
+float f=min(length(fract(b)-.5),min(length(fract(c)-.5),length(fract(d)-.5)));
+return pow(clamp(f*1.83,0.,1.),6.);}
+`
+function reefMaterial(code){
+const m=new T.MeshStandardMaterial({vertexColors:true,roughness:.83})
+m.customProgramCacheKey=()=>code
+m.onBeforeCompile=s=>{
+s.uniforms.t=clock
+s.vertexShader='varying vec3 w;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nw=position;')
+s.fragmentShader='uniform float t;varying vec3 w;\n'+noiseGL+s.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n'+code+'\ndiffuseColor.rgb*=1.+vec3(.65,1.05,1.12)*lightNet(w,t);')
+};return m}
+
+const sphere=new T.SphereGeometry(1,24,16),low=new T.IcosahedronGeometry(1,0),mats=new Map()
+function mat(c){if(c.isMaterial)return c;if(!mats.has(c))mats.set(c,new T.MeshStandardMaterial({color:c}));return mats.get(c)}
+function add(parent,o,x=0,y=0,z=0){parent.add(o);o.position.set(x,y,z);return o}
+function obj(p,g,c,x,y,z,a=1,b=1,d=1){let o=add(p,new T.Mesh(g,mat(c)),x,y,z);o.scale.set(a,b,d);return o}
+const ball=(p,c,...args)=>obj(p,sphere,c,...args),group=(p,...args)=>add(p,new T.Group(),...args)
+const clock={value:0},box=new T.BoxGeometry(3,1,1)
+obj(S,box,new T.ShaderMaterial({side:T.BackSide,uniforms:{t:clock},vertexShader:'varying vec3 w;void main(){w=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`
+varying vec3 w;uniform float t;
+void main(){float h=w.y+.5;float x=w.x+w.z*.51-h*.36;
+float a=.46+.16*sin(x*13.+t*.23)+.11*sin(x*28.-t*.21)+.08*sin(x*58.+t*.31)+.045*sin(x*111.+t*.5);
+a*=.74+.26*sin(x*4.+t*.18);
+vec3 col=mix(vec3(.009,.085,.18),vec3(.015,.63,.76),pow(h,1.65));
+col+=vec3(.29,.46,.41)*h*a*a;
+if(w.y>.4999){float f=sin(w.z*75.+sin(w.x*15.+t)*3.+t)+sin(w.x*54.+w.z*33.-t)+sin(w.z*143.+w.x*32.+sin(w.x*38.+t)*3.);col+=.065*f+.24*pow(abs(f)/3.,4.);}
+gl_FragColor=vec4(col,1.);}`}),0,.5,0)
+add(S,new T.LineSegments(new T.EdgesGeometry(box),new T.LineBasicMaterial({color:0x8efaff,transparent:true,opacity:.43})),0,.5,0)
+let sand=new T.PlaneGeometry(3,1,180,60);sand.rotateX(-pi/2)
+let pos=sand.attributes.position,colors=[]
+for(let i=0;i<pos.count;i++){let x=pos.getX(i),z=pos.getZ(i);pos.setY(i,.044+.008*Math.sin(12*x+z*5)+rand(0,.004));let k=rand(.78,1);colors.push(k,k*.86,k*.61)}
+sand.setAttribute('color',new T.Float32BufferAttribute(colors,3));sand.computeVertexNormals()
+let floor=reefMaterial(`
+float grain=hash(floor(w*1150.));
+float ripple=sin(w.z*133.+sin(w.x*21.)+noise3(w*24.)*3.);
+diffuseColor.rgb*=(.55+.19*grain+.045*ripple)*vec3(.86,1.,1.18);
+`)
+obj(S,sand,floor).receiveShadow=true
+obj(S,new T.BoxGeometry(3,.031,1),0x9b9277,0,.0155,0)
+let pieces=[]
+function stamp(g,c,p,size,q){let geo=g.clone();if(geo.index)geo=geo.toNonIndexed();geo.deleteAttribute('uv');geo.scale(...size);if(q)geo.applyQuaternion(q);geo.translate(...p);let arr=[];for(let i=0;i<geo.attributes.position.count;i++)arr.push(...new T.Color(c).toArray());geo.setAttribute('color',new T.Float32BufferAttribute(arr,3));pieces.push(geo)}
+const tube=new T.CylinderGeometry(.72,1,1,6),up=v(0,1,0)
+function twig(a,b,r,c){stamp(tube,c,a.clone().lerp(b,.5),[r,a.distanceTo(b),r],new T.Quaternion().setFromUnitVectors(up,b.clone().sub(a).normalize()))}
+for(let i=0;i<1250;i++){let r=rand(.002,.012);stamp(low,[0xecdaac,0xa69483,0xfff3cd,0x948d87][i%4],v(rand(-1.48,1.48),.051,rand(-.48,.48)),[r,r*.55,r*.8])}
+function branch(p,r,n,c){let b=p.clone().add(v(rand(-1,1),rand(.7,1.6),rand(-.6,.6)).multiplyScalar(r));twig(p,b,r*.19,c);stamp(low,c,b,[r*.18,r*.18,r*.18]);if(n)for(let i=0;i<3;i++)branch(b,r*.75,n-1,c)}
+let anems=[]
+function stone(){
+let geo=new T.IcosahedronGeometry(1,7),p=geo.attributes.position,seed=rand(0,200)
+for(let i=0;i<p.count;i++){
+let a=v().fromBufferAttribute(p,i),{x,y,z}=a
+geo.attributes.normal.setXYZ(i,x+.13*Math.cos(11*z+seed+3*x),y+.12*Math.sin(12*x+seed),z+.16*Math.cos(y*13+seed));a.multiplyScalar(1+.13*Math.sin(x*6+seed)*Math.cos(7*y+z*4)+.078*Math.cos(11*z+seed+3*x)*Math.sin(y*12)+.05*Math.cos(24*x+y*18+seed)*Math.sin(z*21))
+p.setXYZ(i,...a)}
+return geo}
+const shadeCanvas=document.createElement('canvas');shadeCanvas.width=shadeCanvas.height=128
+let ctx=shadeCanvas.getContext('2d'),grad=ctx.createRadialGradient(64,64,0,64,64,64)
+grad.addColorStop(0,'rgba(0,12,24,.94)');grad.addColorStop(.56,'rgba(0,18,24,.58)');grad.addColorStop(1,'rgba(0,25,35,0)');ctx.fillStyle=grad;ctx.fillRect(0,0,128,128)
+let shade=new T.MeshBasicMaterial({map:new T.CanvasTexture(shadeCanvas),transparent:true,depthWrite:false})
+
+for(let [x,z,h,r] of [[-1.15,-.18,.36,.26],[-.83,.02,.22,.23],[-.55,-.23,.16,.2],[.03,-.31,.13,.19],[.58,-.16,.24,.26],[.96,-.22,.42,.28],[1.23,.04,.18,.18],[.44,.19,.11,.15],[-1.27,.25,.12,.13]]){
+obj(S,new T.PlaneGeometry(r*3.4,r*2.7),shade,x,.059,z).rotation.x=-pi/2;for(let i=0;i<19;i++){let a=i*2.4,k=i?rand(.26,.59):1,dx=i?Math.cos(a)*r*.68:0,dz=i?Math.sin(a)*r*.65:0
+stamp(stone(),[0x394859,0x63596a,0x475967,0x365662,0x796279][i%5],v(x+dx,.045+h*k*.4,z+dz),[r*k,h*k*.65,r*k*.84],new T.Quaternion().setFromEuler(new T.Euler(rand(-.2,.2),rand(0,6),rand(-.3,.3))))}
+branch(v(x-.065,h*.8,z-.055),.065,4,[0xff775b,0xca7bfa,0xffae49,0xe95079][anems.length%4])
+let base=v(x+.04,h+.035,z+.038),c=[0xfd649d,0x61f6b1,0xffa854,0xbd82ff][anems.length%4]
+ball(S,c,...base,.077,.03,.07)
+let tent=new T.InstancedMesh(new T.SphereGeometry(1,9,10),tentacleMaterial(c),65);S.add(tent);anems.push({base,tent})
+}
+let reef=obj(S,mergeGeometries(pieces),reefMaterial(`
+float n=noise3(w*25.)*.48+noise3(w*69.)*.3+noise3(w*181.)*.22;
+float pores=noise3(w*330.);
+if(max(max(vColor.r,vColor.g),vColor.b)<.32){
+vec3 base=mix(diffuseColor.rgb,vec3(.174,.067,.105),smoothstep(.51,.69,n));
+base=mix(base,vec3(.058,.108,.076),smoothstep(.58,.75,noise3(w*36.)));
+diffuseColor.rgb=base*(.45+1.28*n)*(.63+.69*pores)*(.48+.52*smoothstep(.04,.19,w.y));
+}else diffuseColor.rgb*=.69+.6*pores;
+`));reef.castShadow=reef.receiveShadow=true;pieces=[]
+const dummy=new T.Object3D()
+function tentacleMaterial(c){
+let m=new T.MeshStandardMaterial({color:c,roughness:.33})
+m.onBeforeCompile=s=>{s.uniforms.t=clock;s.vertexShader='uniform float t; varying float tip;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+tip=position.y*.5+.5;
+transformed.xz*=.73+.72*smoothstep(.66,.92,tip);
+transformed.x+=tip*tip*2.3*sin(t*1.75+instanceMatrix[3].x*41.+tip*3.);
+transformed.z+=tip*1.5*cos(t+instanceMatrix[3].z*45.+tip*4.);`);s.fragmentShader='varying float tip;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+diffuseColor.rgb=mix(diffuseColor.rgb*(.25+.85*tip),vec3(.96,1.,.67),smoothstep(.79,.99,tip)*.68);`)}
+return m}
+function sway(t){for(let {base,tent} of anems){for(let i=0;i<65;i++){let a=i*2.4,r=Math.sqrt(i/65),l=.038+.015*Math.sin(i*23);dummy.position.copy(base).add(v(.073*r*Math.cos(a)+.009*Math.sin(t*2+i*.1),l*.8,.065*r*Math.sin(a)));dummy.rotation.set(r*.7*Math.sin(a),0,-r*.7*Math.cos(a)-.25*Math.sin(t*2+i*.1));dummy.scale.set(.006,l,.006);dummy.updateMatrix();tent.setMatrixAt(i,dummy.matrix)}tent.instanceMatrix.needsUpdate=true}}
+const fishes=[],shrimp=[],food=[],targets=[]
+﻿const names=['흰동가리','블루탱','커퍼밴드 나비고기','진주비늘 나비고기','옐로탱']
+const atlas=new T.TextureLoader().load('__ATLAS__')
+atlas.colorSpace=T.SRGBColorSpace;atlas.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy())
+// x, dorsal edge, belly edge, half thickness, extended dorsal and anal fin limits
+const profiles=[
+[[144,278,374,12],[178,278,374,21,190,432],[215,260,386,34,171,450],[260,230,405,48,178,447],[300,204,417,54,199,418],[330,193,418,60,164,423],[368,190,419,66,139,475],[402,190,420,65,145,468],[444,194,419,62,188,423],[490,209,405,55],[535,230,388,45],[568,253,370,35],[596,279,350,22],[610,300,335,12],[614,315,322,1]],
+[[728,292,365,12],[765,292,361,22,240,425],[810,280,376,32,202,454],[863,253,394,46,175,469],[923,223,423,56,154,468],[987,206,442,64,144,470],[1040,201,450,64,148,460],[1090,211,446,60,176,447],[1140,232,430,53],[1180,267,412,40],[1214,309,391,27],[1235,340,375,13],[1241,354,364,1]],
+[[115,939,996,10],[152,923,1006,18,730,1140],[200,888,1044,29,714,1140],[250,843,1080,38,709,1135],[306,802,1099,45,705,1148],[350,784,1100,49,716,1122],[390,792,1097,48,742,1100],[426,819,1088,43,808,1089],[468,887,1069,34],[500,950,1052,23],[532,988,1036,13],[570,1005,1033,8],[605,1010,1029,5],[609,1019,1023,1]],
+[[741,934,994,10],[780,911,1015,19,793,1115],[829,871,1040,29,778,1110],[884,829,1067,39,762,1098],[936,800,1083,46,754,1088],[993,782,1080,51,754,1090],[1048,786,1071,49,772,1077],[1094,813,1053,41],[1131,866,1025,33],[1165,905,1005,22],[1196,930,981,14],[1234,943,964,6],[1240,954,959,1]]]
+const tails=[[[10,310,356],[25,267,392],[60,246,414],[92,251,406],[120,266,389],[145,278,374]],[[646,261,406],[674,268,397],[710,284,377],[730,292,365]],[[14,931,980],[33,880,1024],[57,860,1044],[84,891,1025],[117,939,996]],[[642,872,1056],[674,888,1035],[706,914,1013],[744,934,994]]]
+function photoFish(g,index,id){
+let i=index===4?1:index,rows=profiles[i],start=rows[0][0],end=rows.at(-1)[0],mid=(start+end)/2,cy=[322,329,965,953][i],unit=2/(end-start)
+let tail=group(g,-1,0,0)
+const swim={value:v(id*2.399,.11,0)},fins=[]
+// One travelling wave from head to tail. All meshes sample the same axial coordinate.
+const wave=`
+uniform vec3 swim;
+float bend(float x){
+ float u=clamp((1.-x)*.4,0.,1.);
+ return swim.y*(.055+1.8*u*u*u)*sin(swim.x-4.4*u)+swim.z*u*u;
+}
+`
+function surface(parent,grid,n,kind){
+let coords=[],uv=[],tri=[],opacity=[]
+for(let a=0;a<grid.length;a++)for(let b=0;b<=n;b++){
+let [x,y,z,alpha]=grid[a](b/n)
+coords.push((x-(parent===tail?start:mid))*unit,(cy-y)*unit,z*unit)
+uv.push(x/1254,1-y/1254);opacity.push(alpha)
+let q=a*(n+1)+b;if(a&&b)tri.push(q-n-2,q-1,q,q-n-2,q,q-n-1)}
+let geo=new T.BufferGeometry()
+for(let [name,data,size] of [['position',coords,3],['uv',uv,2],['density',opacity,1]])geo.setAttribute(name,new T.Float32BufferAttribute(data,size))
+geo.setIndex(tri);geo.computeVertexNormals()
+let m=new T.MeshStandardMaterial({map:atlas,side:T.DoubleSide,roughness:.51,transparent:!!kind,depthWrite:!kind,alphaTest:kind?.09:.44})
+m.forceSinglePass=true
+m.customProgramCacheKey=()=>kind+'-'+index
+m.onBeforeCompile=s=>{
+s.uniforms.swim=swim
+s.vertexShader=wave+'attribute float density;varying float dens;\n'+s.vertexShader
+.replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
+float axial=position.x-${kind===2?'1.0':'0.0'};
+float slope=(bend(axial+.01)-bend(axial-.01))*50.;
+mat2 rot=mat2(1.,slope,-slope,1.)*inversesqrt(1.+slope*slope);
+objectNormal.xz=rot*objectNormal.xz;`)
+.replace('#include <begin_vertex>',`#include <begin_vertex>
+dens=density;
+transformed.xz=vec2(position.x,bend(axial))+rot*vec2(0.,position.z);`)
+s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb=mix(gl_FragColor.rgb,diffuseColor.rgb*0.78,0.48);');s.fragmentShader='varying float dens;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+${index===4?'float lum=dot(diffuseColor.rgb,vec3(.26,.58,.16));if(distance(vMapUv*1254.,vec2(1144.,965.))>23.)diffuseColor.rgb=vec3(1.,.74,.018)*(.68+.55*lum);':''}
+${kind?'diffuseColor.a*=clamp(dens+.15*pow(.5+.5*sin(vMapUv.x*1400.+vMapUv.y*310.),5.),.2,1.);':''}
+diffuseColor.rgb*=1.21;`)}
+let mesh=obj(parent,geo,m,0,0,0);mesh.castShadow=!kind;mesh.userData.id=id;targets.push(mesh);return mesh}
+// Elliptical cross sections with photographic UVs shared by both flanks
+let curve=new T.CatmullRomCurve3(rows.map(([x,a,b])=>v(x,a,b)))
+let rings=Array.from({length:73},(_,j)=>{
+let {x,y:a,z:b}=curve.getPoint(j/72),k=Math.max(1,rows.findIndex(r=>r[0]>=x)),r=rows[k-1],s=rows[k],d=T.MathUtils.lerp(r[3],s[3],(x-r[0])/(s[0]-r[0]))
+return u=>[x,(a+b)/2-(b-a)*.5*Math.cos(u*2*pi),d*Math.sin(u*2*pi),1]})
+surface(g,rings,40,0)
+for(let side of [1,2]){
+let strip=rows.map(r=>u=>[r[0],T.MathUtils.lerp(r[side]+(side===1?3:-3),r[side+3]??r[side],u),Math.sin(u*pi)*3,.95-u*(i>1?.31:.44)])
+if(i===0||i>1){
+const ends=[
+[[151,224,250],[160,203,264],[178,190,278]],
+[],
+[[83,815,830],[90,778,888],[106,751,919],[115,743,939]],
+[[706,844,857],[718,819,904],[741,800,934]]
+]
+const lower=[[[157,405,409],[163,390,425],[178,374,432]],[],[[81,1080,1095],[91,1026,1122],[115,996,1135]],[[708,1074,1088],[719,1035,1105],[741,994,1111]]]
+let extra=(side===1?ends:lower)[i].map(([x,a,b])=>u=>[x,side===1?b+(a-b)*u:a+(b-a)*u,3*Math.sin(u*pi),.88-.19*u])
+strip.splice(0,1,...extra)}
+surface(g,strip,16,1)}
+surface(tail,tails[i].map(([x,a,b])=>u=>[x,a+(b-a)*u,3*Math.sin(pi*u),i>1?.39+.28*Math.sin(pi*u):.57+.26*Math.sin(pi*u)]),24,2)
+// Pectoral fans, hinged just behind each gill. UVs follow the rays in the atlas.
+const [ox,oy,depth,ex,ey,span]=[[449,340,60,357,336,62],[1082,375,54,1000,330,47],[406,1016,44,312,1018,48],[1072,1000,41,988,1000,41]][i]
+for(const side of [-1,1]){
+ const hinge=group(g,(ox-mid)*unit,(cy-oy)*unit,side*depth*unit)
+ const geo=new T.PlaneGeometry(1,1,14,18),pos=geo.attributes.position,uv=geo.attributes.uv
+ for(let k=0;k<pos.count;k++){
+  const u=uv.getX(k),r=uv.getY(k)*2-1,reach=u*(1-.25*r*r)
+  const dx=(ex-ox)*reach,dy=(ey-oy)*reach+r*span*(.13+.87*u)
+  pos.setXYZ(k,dx*unit,-dy*unit,side*.056*Math.sin(pi*u)*(1-r*r))
+  uv.setXY(k,(ox+dx)/1254,1-(oy+dy)/1254)
+ }
+ geo.computeVertexNormals()
+ const mat=new T.MeshStandardMaterial({map:atlas,color:index===4?0xffdf42:0xffffff,transparent:true,opacity:.74,depthWrite:false,side:T.DoubleSide,roughness:.42})
+ mat.forceSinglePass=true
+ const stroke={value:0}
+ mat.onBeforeCompile=shader=>{
+  shader.uniforms.stroke=stroke
+  shader.vertexShader='uniform float stroke;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+   transformed.y+=position.x*position.x*.43*sin(stroke+position.x*4.);`)
+ }
+ obj(hinge,geo,mat,0,0,0)
+ fins.push({hinge,side,stroke})
+}
+return {swim,fins}}
+for(let j=0;j<20;j++){
+let i=j%5,g=group(S,((j+Math.floor(j/5)*2)%5-2)*.54+rand(-.1,.1),.32+Math.floor(j/5)*.15,rand(.09,.35))
+g.scale.setScalar(rand(.078,.094)*(i===0?.87:1))
+let rig=photoFish(g,i,j)
+
+let dir=j%3?1:-1
+g.rotation.set(0,dir===1?0:pi,0,'YZX')
+  fishes.push({g,...rig,vel:v(dir*.13,0,0),goal:null,time:0,turn:0,lift:0,beat:j*1.71,speed:.13})
+pick.add(new Option(names[i]+'  '+String(1+Math.floor(j/5)).padStart(2,'0'),j))}
+for(let j=0;j<6;j++){
+let g=group(S,-1.18+j*.46,.071,.34+.06*Math.sin(j))
+for(let i=0;i<8;i++)ball(g,i%3===1?0xffeed7:0xf54524,.024-i*.009,.012*Math.sin(i*.58),0,.009,.009,.008)
+for(let k of [-1,1]){ball(g,0x111111,.032,.007,.006*k,.003,.003,.003)
+for(let i=0;i<5;i++)ball(g,0xff874c,.02-i*.008,-.009,.009*k,.001,.015,.001).rotation.x=-k*.7
+let line=new T.BufferGeometry().setFromPoints([v(.025,0,0),v(.05,.021,.012*k),v(.098,.034,.04*k)])
+g.add(new T.Line(line,new T.LineBasicMaterial({color:0xffd9b4})))}
+shrimp.push({g,x:g.position.x})}
+let dots=new T.BufferGeometry(),xyz=new Float32Array(1100*3)
+for(let i=0;i<xyz.length;i+=3)xyz.set([rand(-1.48,1.48),rand(),rand(-.49,.49)],i)
+dots.setAttribute('position',new T.BufferAttribute(xyz,3));S.add(new T.Points(dots,new T.PointsMaterial({size:.003,color:0xc1ffff,transparent:true,opacity:.45})))
+let mode=0,yaw=0,pitch=.095,zoom=1,drag,notice=0,buttons=[...document.querySelectorAll('footer button')]
+function view(i){mode=i;yaw=0;pitch=i===2?0:.095;zoom=1;buttons.forEach((b,j)=>b.classList.toggle('active',j===i));notice=0}
+buttons.forEach((b,i)=>b.onclick=()=>view(i));$('#reset').onclick=()=>view(0);pick.onchange=()=>view(mode||1)
+$('#feed').onclick=()=>{if(food.length>72)return;let x=rand(-.76,.76);for(let i=0;i<24;i++)food.push(ball(S,0xffa132,x+rand(-.22,.22),rand(.91,.99),rand(.16,.38),.006,.006,.006));notice=performance.now()+2500}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,yaw,pitch,mode]}
+canvas.onpointermove=e=>{if(!drag)return;yaw=drag[2]-(e.clientX-drag[0])*.006;pitch=clamp(drag[3]+(e.clientY-drag[1])*.005,mode===2?-1.45:0,1.48)}
+canvas.onpointerup=e=>{if(drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<5){let ray=new T.Raycaster();ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},C);let hit=ray.intersectObjects(targets.filter(o=>fishes[o.userData.id].g.visible))[0];if(hit){pick.value=hit.object.userData.id;view(1)}}drag=null}
+canvas.onpointercancel=()=>drag=null
+canvas.onwheel=e=>zoom=clamp(zoom*Math.exp(e.deltaY*.001),.32,1.8)
+onkeydown=e=>{if(e.key==='Escape')view(0)}
+let timer=new T.Clock(),t=0
+function loop(){
+let dt=Math.min(timer.getDelta(),.06);t+=dt;clock.value=t;sway(t)
+for(let i=1;i<xyz.length;i+=3)xyz[i]=(xyz[i]+dt*.019)%1
+dots.attributes.position.needsUpdate=true
+shrimp.forEach(({g,x},i)=>{let a=t*.58+i;g.position.x=x+.154*Math.sin(a);g.position.y=.073+.003*Math.sin(16*a);g.rotation.y=pi/2*(1-Math.tanh(5*Math.cos(a)))})
+for(let f of food)f.position.y-=dt*.061
+for(let [j,f] of fishes.entries()){
+let {g,vel,swim,fins}=f,p=g.position;g.visible=mode!==2||j!==+pick.value
+if(t>f.time||!f.goal||p.distanceTo(f.goal)<.09){f.goal=v(rand(-1.28,1.28),rand(.22,.87),rand(-.29,.35));f.time=t+rand(3,9)}
+let near=null,d=10
+for(let a of food){let l=p.distanceTo(a.position);if(l<d){near=a;d=l}}
+if(near&&d<.086){S.remove(near);food.splice(food.indexOf(near),1)}
+let aim=(near?.position||f.goal).clone().sub(p).normalize().multiplyScalar(near?.34:.115+.012*(j%5))
+for(let o of fishes){let delta=p.clone().sub(o.g.position),l=delta.length();if(l<.16&&l>0)aim.addScaledVector(delta,(.16-l)*1.35/l)}
+if(p.z<.19&&p.y<.59&&Math.abs(p.x)>.48){aim.z+=.22;aim.y+=.14}
+// Steer through an arc, slowing before tight turns and alternating strokes with glides.
+const ease=rate=>1-Math.exp(-dt*rate)
+const pace=.86+.14*Math.sin(t*1.65+j*2.3)
+for(const axis of ['x','z']){
+ const edge=axis==='x'?1.36:.4
+ aim[axis]-=Math.sign(p[axis])*.41*T.MathUtils.smoothstep(Math.abs(p[axis]),edge-.15,edge)
+}
+aim.y+=.012*Math.sin(t*1.14+j)
+let diff=Math.atan2(-aim.z,aim.x)-g.rotation.y
+diff=Math.atan2(Math.sin(diff),Math.cos(diff))
+if(Math.abs(diff)>2.82&&Math.abs(f.turn)>.4)diff=Math.sign(f.turn)*Math.abs(diff)
+f.turn+=(clamp(diff*3.1,-2.45,2.45)-f.turn)*ease(6)
+g.rotation.y+=f.turn*dt
+f.lift+=(clamp(aim.y/.14,-1,1)-f.lift)*ease(4)
+const speed=Math.min(near?.34:.185,aim.length())*pace*(1-.65*Math.min(1,Math.abs(diff)/pi))
+f.speed+=(speed-f.speed)*ease(3.6)
+const pitchTarget=clamp(Math.atan2(aim.y,.065+Math.hypot(aim.x,aim.z)),-.58,.58)
+g.rotation.z+=(pitchTarget-g.rotation.z)*ease(3.8)
+g.rotation.x+=(-.105*f.turn-g.rotation.x)*ease(4)
+const drive=clamp(f.speed/.28,0,1)
+swim.value.x+=dt*(5.1+drive*10.4+.36*(j%5))
+swim.value.y=(.065+.092*drive)*pace
+swim.value.z=.078*f.turn
+f.beat+=dt*(6.6+3.1*drive+2.9*Math.abs(f.lift)+.24*(j%5))
+let thrust=0,steering=0
+for(const {hinge,side,stroke} of fins){
+ const phase=f.beat+side*f.turn*.19
+ const spread=.53+.27*Math.cos(phase)+.095*side*f.turn+.12*Math.abs(f.lift)
+ const sweep=.14+.36*Math.sin(phase)+.31*f.lift+.085*side*f.turn
+ hinge.rotation.set(side*(.35*Math.cos(phase)+.29*f.lift),side*spread,sweep,'YZX')
+ stroke.value=phase
+ thrust+=.5*(Math.cos(phase)*Math.sin(spread)-.135*Math.cos(spread-.27*Math.cos(phase)))
+ steering+=side*Math.sin(spread)*.5
+}
+g.rotation.y+=steering*.34*dt
+let forward=f.speed*Math.cos(g.rotation.z)
+vel.set(Math.cos(g.rotation.y)*forward,f.speed*Math.sin(g.rotation.z)+.052*f.lift*(1+.25*Math.sin(f.beat))+.018*thrust,-Math.sin(g.rotation.y)*forward)
+p.addScaledVector(vel,dt);p.clamp(v(-1.36,.135,-.39),v(1.36,.91,.4))
+}
+for(let i=food.length-1;i>=0;i--)if(food[i].position.y<.064){S.remove(food[i]);food.splice(i,1)}
+let fish=fishes[+pick.value].g,focus=mode?fish.position:v(0,.48,0)
+C.fov=mode===2?clamp(85*zoom,42,112):40;C.updateProjectionMatrix()
+if(mode===2){C.position.copy(focus);let dir=v(Math.cos(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.sin(yaw)*Math.cos(pitch)).applyQuaternion(fish.quaternion);C.lookAt(focus.clone().add(dir))}
+else{let dist=zoom*(mode?.49:Math.max(2.95,4.64/C.aspect)+.49);C.position.copy(focus).addScaledVector(v(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)),dist);C.lookAt(focus)}
+let msg=performance.now()<notice?'먹이를 뿌렸어요 · 물고기들이 모여듭니다':['드래그로 회전　·　휠로 확대　·　물고기를 눌러 추적','추적 중　·　드래그로 회전　·　Esc 전체 보기','물고기 시점　·　드래그로 둘러보기　·　Esc 전체 보기'][mode]
+if(hint.textContent!==msg)hint.textContent=msg
+R.render(S,C);requestAnimationFrame(loop)}
+loop()
+
+
