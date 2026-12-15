@@ -1,0 +1,81 @@
+﻿ function spotted(tube){
+  const m=new T.MeshStandardMaterial({roughness:.46,side:T.DoubleSide})
+  m.customProgramCacheKey=()=>tube?'moray-body-spots':'moray-face-spots'
+  m.onBeforeCompile=s=>{
+   s.vertexShader='varying float denLight;varying vec3 pigment;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+   denLight=smoothstep(-.038,.135,(modelMatrix*vec4(position,1.)).z);
+   pigment=${tube?'vec3(-uv.x*.60,.034*cos(uv.y*6.283185),.031*sin(uv.y*6.283185))':'position'};`)
+   s.fragmentShader=noiseGL+'varying float denLight;varying vec3 pigment;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+   vec3 q=pigment*92.;
+   float grain=noise3(q*5.);
+   vec2 st=vec2(q.x,q.y);
+   st.y+=.32*sin(q.x*.69)+.13*sin(q.z*2.);
+   st.x+=.18*sin(q.y*1.5+q.x*.6);
+   st.y*=1.1;
+   float dist=3.;
+   float size=.3;
+   for(int i=-1;i<=1;i++){
+    float row=floor(st.y)+float(i);
+    float xx=st.x+mod(row,2.)*.5;
+    vec3 key=vec3(floor(xx),row,4.);
+    vec2 c=vec2(fract(xx)-.5,st.y-row-.5);
+    c+=.24*(vec2(hash(key),hash(key+7.))-.5);
+    float d=length(c);
+    if(d<dist){dist=d;size=.24+.126*hash(key+2.);}
+   }
+   float edge=max(.019,min(.13,fwidth(dist)*.6));
+   float ink=dist-size+.045*(grain-.5);
+   vec3 skin=mix(vec3(.032,.009,.008),vec3(.185,.061,.026),noise3(q*.9));
+   skin=mix(skin,vec3(.49,.255,.095),1.-smoothstep(.0,.09,ink));
+   skin=mix(skin,vec3(1.,.904,.687),1.-smoothstep(-edge,edge,ink));
+   diffuseColor.rgb=skin*(.81+.32*grain)*(.09+.91*denLight);`)
+  }
+  return m
+ }
+ const hide=spotted(false),mouth=new T.MeshStandardMaterial({color:0x522333,side:T.DoubleSide,roughness:.47}),ivory=0xf3deba
+ jaw.position.set(.003,-.007,0)
+ // Closed jaw cross-sections: longitudinal station, lip height, outer height, half width (mm).
+ function muzzle(parent,rows,lower){
+  const coords=[],indices=[],lining=[],n=28
+  const stations=new T.CatmullRomCurve3(rows.map(r=>v(r[0],r[2],r[3])))
+  const lip=new T.CatmullRomCurve3(rows.map(r=>v(r[0],r[1],0)))
+  const steps=(rows.length-1)*4
+  for(let i=0;i<=steps;i++){
+   const {x,y,z}=stations.getPoint(i/steps),base=lip.getPoint(i/steps).y
+   for(let j=0;j<=n;j++){
+    const a=pi*j/n
+    coords.push(x*.001,(base+(y-base)*Math.sin(a)**.78)*.001,z*Math.cos(a)*.001)
+    const k=i*(n+1)+j
+    if(i&&j)indices.push(k-n-2,k-1,k,k-n-2,k,k-n-1)
+   }
+   if(i){const k=i*(n+1);lining.push(k-n-1,k,k+n,k-n-1,k+n,k-1)}
+  }
+  for(const [faces,material] of [[indices,hide],[lining,mouth]]){
+   const geo=new T.BufferGeometry()
+   geo.setAttribute('position',new T.Float32BufferAttribute(coords,3));geo.setIndex(faces);geo.computeVertexNormals()
+   obj(parent,geo,material,0,0,0)
+  }
+ }
+ muzzle(head,[[-22,-4,-4,0],[-12,-9,31,28],[0,-9,35,31],[16,-7,32,30],[36,-6,26,26],[55,-6,19,22],[71,-7,12,17],[82,-8,6,10],[86,-8,-2,5],[87,-7,-7,0]],false)
+ muzzle(jaw,[[-11,0,0,0],[-5,0,-21,25],[9,0,-23,28],[29,1,-19,25],[52,1,-15,21],[69,0,-12,16],[77,-1,-9,10],[81,-3,-3,0]],true)
+ const neck=new T.SphereGeometry(1,28,20)
+ neck.scale(.034,.034,.031);neck.translate(-.005,0,0)
+ obj(head,neck,hide,0,0,0)
+ const tooth=new T.ConeGeometry(.00098,.0053,6)
+ for(let side of [-1,1]){
+  const eye=group(head,.048,.009,side*.022)
+  eye.rotation.y=side*.23
+  ball(eye,0x471e15,0,0,0,.0074,.0074,.0036)
+  ball(eye,0xe6a04b,0,0,.0022*side,.0064,.0064,.0026)
+  ball(eye,0x21345b,0,0,.0034*side,.0052,.0052,.002)
+  ball(eye,0x050817,0,0,.004*side,.004,.004,.002)
+  ball(eye,0xffffff,.0019,.002,.0056*side,.0012,.0012,.0006)
+  ball(head,0x351a12,.077,.006,.010*side,.0021,.002,.002)
+  ball(head,0x24100c,-.008,-.005,.0307*side,.0017,.006,.0013).rotation.z=-.35
+  for(let k=0;k<13;k++){
+   const u=k/12,x=.026+.056*u,z=side*(.024-.009*u-.009*u**6)
+   const scale=.53+.53*u+.16*Math.sin(k*4.)
+   obj(head,tooth,ivory,x,-.0068-.002*u**3,z,1,scale,1).rotation.z=pi-.36
+   obj(jaw,tooth,ivory,x-.005,.0015,z*.93,1,scale*.79,1).rotation.z=.38
+  }
+ }

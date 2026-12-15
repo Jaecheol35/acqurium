@@ -1,0 +1,115 @@
+﻿function makeMoray(){
+ const den=group(S,.96,.245,0),root=group(S),head=group(root),jaw=group(head,.005,-.006,0)
+ const inside=new T.CylinderGeometry(1,1,.305,36,1,true)
+ inside.rotateX(pi/2);inside.scale(.103,.082,1)
+ const lining=new T.MeshStandardMaterial({color:0x312d23,roughness:1,side:T.DoubleSide})
+ obj(den,inside,lining,0,0,-.078)
+ pinBack: {
+  const back=new T.CircleGeometry(1,36)
+  obj(den,back,new T.MeshBasicMaterial({color:0x040a09,side:T.DoubleSide}),0,0,-.231,.109,.09,1)
+ }
+ // Pigment coordinates stay attached to the skin as each ring bends.
+ function spotted(tube){
+  const m=new T.MeshStandardMaterial({roughness:.39,side:T.DoubleSide})
+  m.customProgramCacheKey=()=>tube?'eelBack':'eelHead'
+  m.onBeforeCompile=s=>{
+   s.vertexShader='varying vec3 pigment;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+   pigment=${tube?'vec3(uv.x*18.,cos(uv.y*6.283185),sin(uv.y*6.283185))':'position*vec3(1.8,1.,1.)'};`)
+   s.fragmentShader=noiseGL+'varying vec3 pigment;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+   float grain=noise3(pigment*35.);
+   float spots=noise3(pigment*7.+noise3(pigment*4.)*.65);
+   vec3 skin=mix(vec3(.053,.021,.011),vec3(.27,.134,.044),noise3(pigment*3.2));
+   skin=mix(skin,vec3(.88,.62,.19),smoothstep(.70,.81,spots+.06*grain));
+   diffuseColor.rgb=skin*(.53+.84*grain);`)
+  }
+  return m
+ }
+ const hide=spotted(false),mouth=0x351619,ivory=0xffe6be
+ ball(head,hide,-.005,.002,0,.042,.034,.032)
+ ball(head,hide,.027,.013,0,.048,.022,.029)
+ ball(head,mouth,.035,-.002,0,.038,.007,.026)
+ ball(jaw,hide,.033,-.006,0,.037,.011,.025)
+ ball(jaw,mouth,.034,.001,0,.034,.005,.022)
+ const tooth=new T.ConeGeometry(.00145,.0055,6)
+ for(let side of [-1,1]){
+  ball(head,0x241708,.038,.017,.027*side,.009,.009,.004)
+  ball(head,0xcfad58,.038,.017,.030*side,.0069,.0069,.0028)
+  ball(head,0x070b08,.039,.017,.032*side,.005,.005,.002)
+  ball(head,0xffffff,.041,.019,.0338*side,.0016,.0016,.0008)
+  ball(head,0x281e13,.066,.022,.015*side,.0028,.003,.0027)
+  ball(head,0x25170f,-.017,-.003,.031*side,.0025,.008,.0017).rotation.z=-.32
+  for(let k=0;k<8;k++){
+   const angle=.14+k*.18,x=.032+.038*Math.sin(angle),z=.023*Math.cos(angle)*side
+   obj(head,tooth,ivory,x,-.008,z).rotation.z=pi+.28
+   obj(jaw,tooth,ivory,x-.004,.006,z*.92).rotation.z=.25
+  }
+ }
+ const segments=72,sides=18,body=new T.BufferGeometry(),tri=[],uv=[]
+ for(let i=0;i<=segments;i++)for(let j=0;j<=sides;j++){
+  uv.push(i/segments,j/sides)
+  const a=i*(sides+1)+j
+  if(i&&j)tri.push(a-sides-2,a-1,a,a-sides-2,a,a-sides-1)
+ }
+ const pos=new T.Float32BufferAttribute(new Float32Array(uv.length/2*3),3)
+ pos.setUsage(T.DynamicDrawUsage);body.setAttribute('position',pos);body.setAttribute('uv',new T.Float32BufferAttribute(uv,2));body.setIndex(tri)
+ const trunk=obj(root,body,spotted(true),0,0,0)
+ trunk.frustumCulled=false;trunk.layers.enable(1)
+ head.traverse(o=>{if(o.isMesh)o.layers.enable(1)})
+ const path=new T.CatmullRomCurve3([[.96,.245,-.21],[.96,.245,.045],[.905,.25,.18],[.73,.275,.313],[.43,.36,.35],[.31,.5,.29],[.50,.59,.235],[.84,.56,.266],[1.16,.456,.31],[1.24,.31,.255],[1.08,.244,.16],[.96,.245,.05],[.96,.245,-.205]].map(a=>v(...a)))
+ path.arcLengthDivisions=600
+ const length=path.getLength(),span=.60,centers=Array.from({length:segments+1},()=>v())
+ const along=v(),across=v(),vertical=v(),frame=new T.Matrix4(),focus=v(),point=v()
+ let state='peek',age=0,visits=0,wait=5,travel=0
+ function update(dt,t){
+  age+=dt
+  const smooth=T.MathUtils.smoothstep
+  if(state==='peek'){
+   travel=.39+.017*Math.sin(age*1.8)
+   if(age>wait){age=0;state='retreat'}
+  }else if(state==='retreat'){
+   travel=.39-.29*smooth(age,0,1.9)
+   if(age>2){state='hidden';age=0;wait=rand(3,6)}
+  }else if(state==='hidden'){
+   travel=.10
+   if(age>wait){state=++visits%3===1?'swim':'emerge';age=0}
+  }else if(state==='emerge'){
+   travel=.10+.29*smooth(age,0,2.6)
+   if(age>2.6){state='peek';age=0;wait=rand(4,8)}
+  }else{
+   travel=.10+age*.185
+   if(travel>length+span){state='hidden';travel=.10;age=0;wait=rand(3,6)}
+  }
+  jaw.rotation.z=-.12-.45*(.5+.5*Math.sin(3.25*t+.3*Math.sin(t)))
+  let first=segments+1,last=-1
+  for(let i=0;i<=segments;i++){
+   const u=i/segments,d=travel-u*span,c=centers[i]
+   path.getPointAt(clamp(d/length,0,1),c)
+   const outside=smooth(c.z,.025,.23)
+   c.z+=outside*(.011+.038*u)*Math.sin(5.8*t-10*u)
+   c.y+=outside*.012*Math.sin(3*t-8*u)
+   c.x+=outside*.013*Math.sin(t*2.1-u*7)
+   if(d>.012&&d<length-.012){first=Math.min(i,first);last=i}
+  }
+  head.visible=travel<length-.02&&travel>.018
+  for(let i=0;i<=segments;i++){
+   const c=centers[i],u=i/segments
+   along.subVectors(centers[Math.max(0,i-1)],centers[Math.min(segments,i+1)]).normalize()
+   if(!along.lengthSq())along.set(0,0,1)
+   across.crossVectors(along,up).normalize();vertical.crossVectors(across,along)
+   if(!i){head.position.copy(c);head.quaternion.setFromRotationMatrix(frame.makeBasis(along,vertical,across))}
+   const radius=.034*(1-.23*u)*(1-.99*smooth(u,.39,1))
+   for(let j=0;j<=sides;j++){
+    const a=2*pi*j/sides
+    point.copy(c).addScaledVector(vertical,radius*Math.cos(a)*(1+.26*u)).addScaledVector(across,radius*.91*Math.sin(a))
+    pos.setXYZ(i*(sides+1)+j,...point)
+   }
+  }
+  trunk.visible=last>first
+  body.setDrawRange(first*sides*6,Math.max(0,last-first)*sides*6)
+  pos.needsUpdate=true;body.computeVertexNormals();body.computeBoundingSphere()
+  focus.copy(centers[0]);if(!head.visible||focus.z<.065)focus.set(.96,.245,.065)
+ }
+ update(0,0)
+ return {root,den,update,focus,centers,trunk,head,get state(){return state}}
+}
+const moray=makeMoray()

@@ -1,0 +1,15 @@
+﻿// Moray den. Remove the rock faces crossing the passage, including their shadow geometry.
+function carveDen(geo){
+ const p=geo.attributes.position,indices=[]
+ for(let k=0;k<p.count;k+=3){
+  const x=(p.getX(k)+p.getX(k+1)+p.getX(k+2))/3-.96
+  const y=(p.getY(k)+p.getY(k+1)+p.getY(k+2))/3-.245
+  if(p.getZ(k)>-.245&&Math.hypot(x/.115,y/.094)<1)continue
+  indices.push(k,k+1,k+2)
+ }
+ geo.setIndex(indices);return geo
+}
+for(let j=0;j<17;j++){
+ const a=j*2*pi/17
+ stamp(stone(4),0x63596a,v(.96+.142*Math.cos(a),.245+.12*Math.sin(a),.035+.011*Math.cos(5*a)),[.057,.049,.082],new T.Quaternion().setFromAxisAngle(v(0,0,1),a))
+}

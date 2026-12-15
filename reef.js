@@ -130,10 +130,32 @@ obj(S,new T.PlaneGeometry(r*3.4,r*2.7),shade,x,.059,z).rotation.x=-pi/2;for(let 
 stamp(stone(i===0?10:k>.505?8:6),[0x394859,0x63596a,0x475967,0x365662,0x796279][i%5],v(x+dx,.045+h*k*.4,z+dz),[r*k,h*k*.65,r*k*.84],new T.Quaternion().setFromEuler(new T.Euler(rand(-.2,.2),rand(0,6),rand(-.3,.3))))}
 branch(v(x-.065,h*.8,z-.055),.065,4,[0xff775b,0xca7bfa,0xffae49,0xe95079][anems.length%4])
 let base=v(x+.04,h+.035,z+.038),c=[0xfd649d,0x61f6b1,0xffa854,0xbd82ff][anems.length%4]
-if(Math.abs(x)>.3)sites.push(v(x-.02,.045+h*.72,.49))
+if(Math.abs(x)>.3&&x!==.96)sites.push(v(x-.02,.045+h*.72,.49))
 ball(S,new T.MeshStandardMaterial({color:c,roughness:.32}),...base,.061,.039,.056)
 ball(S,0x823b31,base.x,base.y+.039,base.z,.013,.005,.008)
 let tent=new T.InstancedMesh(new T.SphereGeometry(1,8,12),tentacleMaterial(c),128);S.add(tent);anems.push({base,tent})
+}
+﻿// Moray den. Remove the rock faces crossing the passage, including their shadow geometry.
+function carveDen(geo){
+ const p=geo.attributes.position,indices=[]
+ for(let k=0;k<p.count;k+=3){
+  const x=(p.getX(k)+p.getX(k+1)+p.getX(k+2))/3-.96
+  const y=(p.getY(k)+p.getY(k+1)+p.getY(k+2))/3-.245
+  if(p.getZ(k)>-.245&&Math.hypot(x/.115,y/.094)<1)continue
+  indices.push(k,k+1,k+2)
+ }
+ geo.setIndex(indices);return geo
+}
+for(let j=0;j<17;j++){
+ const a=j*2*pi/17
+ stamp(stone(4),0x63596a,v(.96+.142*Math.cos(a),.245+.12*Math.sin(a),.035+.011*Math.cos(5*a)),[.057,.049,.082],new T.Quaternion().setFromAxisAngle(v(0,0,1),a))
+}
+
+const carved=carveDen(mergeGeometries(pieces)).toNonIndexed()
+pieces=[carved]
+for(let j=0;j<23;j++){
+ const a=j*2*pi/23
+ stamp(stone(3),0x63596a,v(.96+.116*Math.cos(a),.245+.094*Math.sin(a),.083+.009*Math.cos(5*a)),[.036+.007*Math.sin(7*a),.034,.037],new T.Quaternion().setFromAxisAngle(v(0,0,1),a))
 }
 let reef=obj(S,mergeGeometries(pieces),reefMaterial(`
 float n=noise3(w*25.)*.48+noise3(w*69.)*.3+noise3(w*181.)*.22;
@@ -493,6 +515,229 @@ for(let j=0;j<6;j++){
  return {mill,hub,update,base:v(0,.126,.105)}
 }
 const watermill=makeMill()
+﻿function makeMoray(){
+ const den=group(S,.96,.245,0),root=group(S),head=group(root),jaw=group(head,.005,-.006,0)
+ const inside=new T.CylinderGeometry(1,1,.305,36,1,true)
+ inside.rotateX(pi/2);inside.scale(.108,.091,1)
+ const lining=new T.MeshStandardMaterial({map:rockMap,color:0x635753,roughness:1,side:T.DoubleSide})
+ obj(den,inside,lining,0,0,-.078)
+ {
+  const back=new T.CircleGeometry(1,36)
+  obj(den,back,new T.MeshBasicMaterial({color:0x020506,side:T.DoubleSide}),0,0,-.027,.114,.097,1)
+ }
+ // Pigment coordinates stay attached to the skin as each ring bends.
+﻿ function spotted(tube){
+  const m=new T.MeshStandardMaterial({roughness:.46,side:T.DoubleSide})
+  m.customProgramCacheKey=()=>tube?'moray-body-spots':'moray-face-spots'
+  m.onBeforeCompile=s=>{
+   s.vertexShader=(tube?'attribute vec3 restSkin;\n':'')+'varying float denLight;varying vec3 pigment;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+   denLight=smoothstep(-.038,.135,(modelMatrix*vec4(position,1.)).z);
+   pigment=${tube?'restSkin':'position'};`)
+   s.fragmentShader=noiseGL+'varying float denLight;varying vec3 pigment;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+   // Evaluate cells in undeformed 3D skin space, without a cylindrical UV seam.
+   vec3 q=pigment*vec3(68.,74.,74.)*(1.+.30*smoothstep(-.012,.080,pigment.x));
+   q.x+=.26*sin(q.y*1.18+q.z*.84)+.18*sin(q.z*2.4+q.x*.7);
+   q.y+=.24*sin(q.x*1.4+q.z)+.09*cos(2.6*q.z);
+   q.z+=.21*cos(q.x*1.1-q.y*1.7);
+   float grain=noise3(q*8.);
+   vec3 cell=floor(q),local=fract(q);
+   float first=10.,second=10.;
+   for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=-1;z<=1;z++){
+    vec3 off=vec3(float(x),float(y),float(z)),k=cell+off;
+    vec3 site=off+.15+.7*vec3(hash(k),hash(k+17.),hash(k+39.));
+    float d=length(site-local);
+    second=min(second,max(d,first));first=min(first,d);
+   }
+   float gap=second-first;
+   float aa=clamp(fwidth(gap)*.56,.018,.22);
+   float rim=.094+.025*sin(q.x*2.+q.y)+.04*(grain-.5);
+   vec3 brown=mix(vec3(.018,.007,.012),vec3(.089,.027,.021),noise3(q*1.2));
+   vec3 cream=mix(vec3(.68,.42,.16),vec3(1.,.89,.62),.28+.72*noise3(q*.68));
+   vec3 skin=mix(cream,brown,smoothstep(rim-aa,rim+aa,gap));
+   diffuseColor.rgb=skin*(.81+.32*grain)*(.09+.91*denLight);`)
+  }
+  return m
+ }
+ const hide=spotted(false),mouth=new T.MeshStandardMaterial({color:0x522333,side:T.DoubleSide,roughness:.47}),ivory=0xf3deba
+ jaw.position.set(.003,-.007,0)
+ // Closed jaw cross-sections: longitudinal station, lip height, outer height, half width (mm).
+ function muzzle(parent,rows,lower){
+  const coords=[],indices=[],lining=[],n=28
+  const stations=new T.CatmullRomCurve3(rows.map(r=>v(r[0],r[2],r[3])))
+  const lip=new T.CatmullRomCurve3(rows.map(r=>v(r[0],r[1],0)))
+  const steps=(rows.length-1)*4
+  for(let i=0;i<=steps;i++){
+   const {x,y,z}=stations.getPoint(i/steps),base=lip.getPoint(i/steps).y
+   for(let j=0;j<=n;j++){
+    const a=pi*j/n
+    coords.push(x*.001,(base+(y-base)*Math.sin(a)**.78)*.001,z*Math.cos(a)*.001)
+    const k=i*(n+1)+j
+    if(i&&j)indices.push(k-n-2,k-1,k,k-n-2,k,k-n-1)
+   }
+   if(i){const k=i*(n+1);lining.push(k-n-1,k,k+n,k-n-1,k+n,k-1)}
+  }
+  for(const [faces,material] of [[indices,hide],[lining,mouth]]){
+   const geo=new T.BufferGeometry()
+   geo.setAttribute('position',new T.Float32BufferAttribute(coords,3));geo.setIndex(faces);geo.computeVertexNormals()
+   obj(parent,geo,material,0,0,0)
+  }
+ }
+ muzzle(head,[[-22,-4,-4,0],[-12,-9,31,28],[0,-9,35,31],[16,-7,32,30],[36,-6,26,26],[55,-6,19,22],[71,-7,12,17],[82,-8,6,10],[86,-8,-2,5],[87,-7,-7,0]],false)
+ muzzle(jaw,[[-11,0,0,0],[-5,0,-21,25],[9,0,-23,28],[29,1,-19,25],[52,1,-15,21],[69,0,-12,16],[77,-1,-9,10],[81,-3,-3,0]],true)
+ const neck=new T.SphereGeometry(1,28,20)
+ neck.scale(.034,.034,.031);neck.translate(-.005,0,0)
+ obj(head,neck,hide,0,0,0)
+ const tooth=new T.ConeGeometry(.00098,.0053,6)
+ for(let side of [-1,1]){
+  const eye=group(head,.048,.009,side*.022)
+  eye.rotation.y=side*.23
+  ball(eye,0x471e15,0,0,0,.0074,.0074,.0036)
+  ball(eye,0xe6a04b,0,0,.0022*side,.0064,.0064,.0026)
+  ball(eye,0x21345b,0,0,.0034*side,.0052,.0052,.002)
+  ball(eye,0x050817,0,0,.004*side,.004,.004,.002)
+  ball(eye,0xffffff,.0019,.002,.0056*side,.0012,.0012,.0006)
+  ball(head,0x351a12,.077,.006,.010*side,.0021,.002,.002)
+  ball(head,0x24100c,-.008,-.005,.0307*side,.0017,.006,.0013).rotation.z=-.35
+  for(let k=0;k<13;k++){
+   const u=k/12,x=.026+.056*u,z=side*(.024-.009*u-.009*u**6)
+   const scale=.53+.53*u+.16*Math.sin(k*4.)
+   obj(head,tooth,ivory,x,-.0084-.002*u**3,z,1,scale,1).rotation.z=pi-.36
+   obj(jaw,tooth,ivory,x-.005,.0015,z*.93,1,scale*.79,1).rotation.z=.38
+  }
+ }
+
+ // The soft lining folds behind the teeth as the jaw closes.
+ const throat=new T.PlaneGeometry(1,1,16,8)
+ const tissue=obj(head,throat,mouth,0,0,0)
+ tissue.frustumCulled=false
+ function flexThroat(){
+  const p=throat.attributes.position
+  for(let k=0;k<p.count;k++){
+   const u=throat.attributes.uv.getX(k)*2-1,h=throat.attributes.uv.getY(k)
+   const x=.013+.027*u*u
+   const bottom=v(x-.003,.0006,u*.021).applyQuaternion(jaw.quaternion).add(jaw.position)
+   p.setXYZ(k,T.MathUtils.lerp(bottom.x,x,h)-.003*Math.sin(pi*h),T.MathUtils.lerp(bottom.y,-.005,h),u*(.021+.002*h))
+  }
+  p.needsUpdate=true;throat.computeVertexNormals();throat.computeBoundingSphere()
+ }
+ const segments=72,sides=18,body=new T.BufferGeometry(),tri=[],uv=[]
+ for(let i=0;i<=segments;i++)for(let j=0;j<=sides;j++){
+  uv.push(i/segments,j/sides)
+  const a=i*(sides+1)+j
+  if(i&&j)tri.push(a-sides-2,a-1,a,a-sides-2,a,a-sides-1)
+ }
+ const pos=new T.Float32BufferAttribute(new Float32Array(uv.length/2*3),3)
+ pos.setUsage(T.DynamicDrawUsage);body.setAttribute('position',pos);body.setAttribute('uv',new T.Float32BufferAttribute(uv,2));body.setIndex(tri)
+ // A solid, rounded dorsal fold shares the spine and rest-space markings.
+ const fold=new T.BufferGeometry(),ribs=12,faces=[],rest=[],crest=[]
+ for(let i=0;i<=segments;i++){
+  const u=i/segments,r=.034*(1-.23*u)*(1-.99*T.MathUtils.smoothstep(u,.39,1))
+  const h=.025*T.MathUtils.smoothstep(u,.035,.22)*(1-T.MathUtils.smoothstep(u,.58,1))
+  for(let j=0;j<=sides;j++){
+   const angle=2*pi*j/sides
+   rest.push(-u*.60,r*(1+.26*u)*Math.cos(angle),r*.91*Math.sin(angle))
+  }
+  for(let j=0;j<=ribs;j++){
+   const angle=2*pi*j/ribs,f=.5+.5*Math.cos(angle)
+   const thick=Math.min(.0055,r*.32)
+   crest.push(-u*.60,r*(1+.26*u)-thick+(h+thick)*f,thick*Math.sin(angle)*(1.28-.62*f))
+   const k=i*(ribs+1)+j
+   if(i&&j)faces.push(k-ribs-2,k-1,k,k-ribs-2,k,k-ribs-1)
+  }
+ }
+ body.setAttribute('restSkin',new T.Float32BufferAttribute(rest,3))
+ const edgePos=new T.Float32BufferAttribute(new Float32Array(crest.length),3).setUsage(T.DynamicDrawUsage)
+ fold.setAttribute('position',edgePos);fold.setAttribute('restSkin',new T.Float32BufferAttribute(crest,3));fold.setIndex(faces)
+ const dorsal=obj(root,fold,spotted(true),0,0,0)
+ dorsal.frustumCulled=false;dorsal.layers.enable(1)
+ const trunk=obj(root,body,spotted(true),0,0,0)
+ trunk.frustumCulled=false;trunk.layers.enable(1)
+ head.traverse(o=>{if(o.isMesh)o.layers.enable(1)})
+ const path=new T.CatmullRomCurve3([[.96,.245,-.21],[.96,.245,.07],[.893,.25,.184],[.73,.275,.313],[.43,.36,.35],[.31,.5,.29],[.50,.59,.235],[.84,.56,.266],[1.16,.456,.31],[1.24,.31,.255],[1.08,.244,.16],[.96,.245,.05],[.96,.245,-.205]].map(a=>v(...a)))
+ path.arcLengthDivisions=600
+ // The two copies of each seam vertex must share the same lighting normal.
+ function smoothRidge(geo,count){
+  geo.computeVertexNormals()
+  const n=geo.attributes.normal
+  for(let i=0;i<=segments;i++){
+   const a=i*(count+1),b=a+count
+   const x=n.getX(a)+n.getX(b),y=n.getY(a)+n.getY(b),z=n.getZ(a)+n.getZ(b)
+   const r=Math.hypot(x,y,z)||1
+   n.setXYZ(a,x/r,y/r,z/r);n.setXYZ(b,x/r,y/r,z/r)
+  }
+ }
+ const length=path.getLength(),span=.60,centers=Array.from({length:segments+1},()=>v())
+ const along=v(),across=v(),vertical=v(),frame=new T.Matrix4(),focus=v(),point=v()
+ let state='peek',age=0,visits=0,wait=5,travel=0,wide=0
+ function update(dt,t){
+  age+=dt
+  const smooth=T.MathUtils.smoothstep
+  if(state==='peek'){
+   travel=.418+.017*Math.sin(age*1.8)
+   if(age>wait){age=0;state='retreat'}
+  }else if(state==='retreat'){
+   travel=.418-.358*smooth(age,0,1.9)
+   if(age>2){state='hidden';age=0;wait=rand(3,6)}
+  }else if(state==='hidden'){
+   travel=.06
+   if(age>wait){state=++visits%3===1?'swim':'emerge';age=0}
+  }else if(state==='emerge'){
+   travel=.06+.358*smooth(age,0,2.6)
+   if(age>2.6){state='peek';age=0;wait=rand(4,8)}
+  }else{
+   travel=.06+age*.185
+   if(travel>length+span){state='hidden';travel=.06;age=0;wait=rand(3,6)}
+  }
+  jaw.rotation.z=-.049-.34*(.5+.5*Math.sin(3.25*t+.3*Math.sin(t)))
+  flexThroat()
+  let first=segments+1,last=-1
+  for(let i=0;i<=segments;i++){
+   const u=i/segments,d=travel-u*span,c=centers[i]
+   path.getPointAt(clamp(d/length,0,1),c)
+   const outside=smooth(c.z,.025,.23)
+   c.z+=outside*(.011+.038*u)*Math.sin(5.8*t-10*u)
+   c.y+=outside*.012*Math.sin(3*t-8*u)
+   c.x+=outside*.013*Math.sin(t*2.1-u*7)
+   if(d>.012&&d<length-.012){first=Math.min(i,first);last=i}
+  }
+  head.visible=travel<length-.02&&travel>.018&&state!=="hidden"
+  for(let i=0;i<=segments;i++){
+   const c=centers[i],u=i/segments
+   along.subVectors(centers[Math.max(0,i-1)],centers[Math.min(segments,i+1)]).normalize()
+   if(!along.lengthSq())along.set(0,0,1)
+   across.crossVectors(along,up).normalize();vertical.crossVectors(across,along)
+   if(!i){head.position.copy(c);head.quaternion.setFromRotationMatrix(frame.makeBasis(along,vertical,across))}
+   const ripple=Math.sin(t*4.7-u*16)+.38*Math.sin(t*7-u*25)
+   for(let j=0;j<=ribs;j++){
+    const k=i*(ribs+1)+j,alt=crest[3*k+1],side=crest[3*k+2]
+    const tip=(.5+.5*Math.cos(2*pi*j/ribs))**2*smooth(u,.035,.20)*(1-smooth(u,.62,1))
+    point.copy(c).addScaledVector(vertical,alt+.0018*tip*ripple).addScaledVector(across,side+.005*tip*ripple)
+    edgePos.setXYZ(k,point.x,point.y,point.z)
+   }
+   const radius=.034*(1-.23*u)*(1-.99*smooth(u,.39,1))
+   for(let j=0;j<=sides;j++){
+    const a=2*pi*j/sides
+    point.copy(c).addScaledVector(vertical,radius*Math.cos(a)*(1+.26*u)).addScaledVector(across,radius*.91*Math.sin(a))
+    pos.setXYZ(i*(sides+1)+j,...point)
+   }
+  }
+  trunk.visible=last>first&&state!=="hidden"
+  dorsal.visible=trunk.visible
+  fold.setDrawRange(first*ribs*6,Math.max(0,last-first)*ribs*6)
+  edgePos.needsUpdate=true;smoothRidge(fold,ribs);fold.computeBoundingSphere()
+  body.setDrawRange(first*sides*6,Math.max(0,last-first)*sides*6)
+  pos.needsUpdate=true;smoothRidge(body,sides);body.computeBoundingSphere()
+  const full=state==='swim'?smooth(travel,.4,.9)*(1-smooth(travel,length-.09,length+.48)):0
+  wide+=(full-wide)*(1-Math.exp(-dt*5))
+  point.copy(centers[0]).lerp(centers[36],wide)
+  if(point.z<.065)point.set(.96,.245,.065)
+  focus.lerp(point,dt?1-Math.exp(-dt*9):1)
+ }
+ update(0,0)
+ return {root,den,update,focus,centers,trunk,head,get state(){return state},get wide(){return wide}}
+}
+const moray=makeMoray()
+
 
 let dots=new T.BufferGeometry(),xyz=new Float32Array(1100*3)
 for(let i=0;i<xyz.length;i+=3)xyz.set([rand(-1.48,1.48),rand(),rand(-.49,.49)],i)
@@ -609,7 +854,7 @@ $('#feed').onclick=()=>{
 }
 canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,yaw,pitch,mode]}
 canvas.onpointermove=e=>{if(!drag)return;yaw=drag[2]-(e.clientX-drag[0])*.006;pitch=clamp(drag[3]+(e.clientY-drag[1])*.005,mode===2?-1.45:0,1.48)}
-canvas.onpointerup=e=>{if(drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<5){let ray=new T.Raycaster();ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},C);let hit=ray.intersectObjects([...targets.filter(o=>fishes[o.userData.id].g.visible),...shrimp.map(o=>o.g),...anems.map(o=>o.tent),watermill.mill],true)[0];if(hit&&hit.object.userData.id==null){view(1);specimen=shrimp.find(o=>o.g===hit.object.parent)||anems.find(o=>o.tent===hit.object)||watermill;pitch=.28;zoom=specimen===watermill?1.72:specimen.g?.position?.x!=null?.48:.76}else if(hit){pick.value=hit.object.userData.id;view(1)}}drag=null}
+canvas.onpointerup=e=>{if(drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<5){let ray=new T.Raycaster();ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},C);let hit=ray.intersectObjects([...targets.filter(o=>fishes[o.userData.id].g.visible),...shrimp.map(o=>o.g),...anems.map(o=>o.tent),watermill.mill,moray.den,moray.root],true).find(h=>{for(let o=h.object;o;o=o.parent)if(!o.visible)return false;return true});if(hit&&hit.object.userData.id==null){view(1);specimen=shrimp.find(o=>o.g===hit.object.parent)||anems.find(o=>o.tent===hit.object)||((hit.object.parent===moray.den||moray.root.getObjectById(hit.object.id))?moray:watermill);pitch=specimen===moray?.09:.28;zoom=specimen===moray?1.16:specimen===watermill?1.72:specimen.g?.position?.x!=null?.48:.76}else if(hit){pick.value=hit.object.userData.id;view(1)}}drag=null}
 canvas.onpointercancel=()=>drag=null
 canvas.onwheel=e=>zoom=clamp(zoom*Math.exp(e.deltaY*.001),.32,1.8)
 onkeydown=e=>{if(e.key==='Escape')view(0)}
@@ -792,7 +1037,7 @@ for(const event of ['pointermove','pointerdown','wheel','keydown']){
 }
 showControls()
 function loop(){
-let dt=Math.min(timer.getDelta(),.06);t+=dt;clock.value=t;sway(t);watermill.update(dt)
+let dt=Math.min(timer.getDelta(),.06);t+=dt;clock.value=t;sway(t);watermill.update(dt);moray.update(dt,t)
 for(let i=1;i<xyz.length;i+=3)xyz[i]=(xyz[i]+dt*.019)%1
 dots.attributes.position.needsUpdate=true
 forage(dt)
@@ -888,6 +1133,14 @@ if(Math.abs(p.x)<.35&&p.y<.46&&p.z>-.18&&p.z<.29){
  const strength=(1-T.MathUtils.smoothstep(Math.abs(p.x),.22,.35))*(1-T.MathUtils.smoothstep(p.y,.35,.46))
  aim.y+=.32*strength;aim.z+=(p.z>.045?.27:-.27)*strength
 }
+if(moray.trunk.visible){
+ let closest=.22,away=null
+ for(let k=0;k<moray.centers.length;k+=4){
+  const c=moray.centers[k],d=p.distanceTo(c)
+  if(c.z>.045&&d<closest){closest=d;away=c}
+ }
+ if(away)aim.addScaledVector(p.clone().sub(away).normalize(),(.22-closest)*2.6)
+}
 aim.add(f.avoid)
 let diff=Math.atan2(-aim.z,aim.x)-g.rotation.y
 diff=Math.atan2(Math.sin(diff),Math.cos(diff))
@@ -922,11 +1175,11 @@ f.drift.multiplyScalar(Math.exp(-dt*5))
 vel.add(f.drift);p.addScaledVector(vel,dt)
 }
 separate(dt)
-let fish=fishes[+pick.value].g,focus=specimen?(specimen.g?.position||specimen.base.clone().add(v(0,.054,0))):mode?fish.position:v(0,.48,0)
+let fish=fishes[+pick.value].g,focus=specimen===moray?moray.focus:specimen?(specimen.g?.position||specimen.base.clone().add(v(0,.054,0))):mode?fish.position:v(0,.48,0)
 C.fov=mode===2?clamp(85*zoom,42,112):40;C.updateProjectionMatrix()
 if(mode===2){C.position.copy(focus);let dir=v(Math.cos(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.sin(yaw)*Math.cos(pitch)).applyQuaternion(fish.quaternion);C.lookAt(focus.clone().add(dir))}
-else{let dist=zoom*(mode?.49:Math.max(2.95,4.64/C.aspect)+.49);C.position.copy(focus).addScaledVector(v(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)),dist);C.lookAt(focus)}
-let msg=specimen===watermill?'물레방앗간 · 드래그로 회전 · Esc 전체 보기':specimen?(specimen.g?'새우 관찰 · Esc 전체 보기':'말미잘 관찰 · Esc 전체 보기'):performance.now()<notice?'먹이를 뿌렸어요 · 물고기들이 모여듭니다':['드래그로 회전　·　휠로 확대　·　생물·물레방앗간 클릭','추적 중　·　드래그로 회전　·　Esc 전체 보기','물고기 시점　·　드래그로 둘러보기　·　Esc 전체 보기'][mode]
+else{let dist=zoom*(specimen===moray?.49+.64*moray.wide:mode?.49:Math.max(2.95,4.64/C.aspect)+.49);C.position.copy(focus).addScaledVector(v(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)),dist);C.lookAt(focus)}
+let msg=specimen===moray?'곰치 관찰 · 드래그로 회전 · Esc 전체 보기':specimen===watermill?'물레방앗간 · 드래그로 회전 · Esc 전체 보기':specimen?(specimen.g?'새우 관찰 · Esc 전체 보기':'말미잘 관찰 · Esc 전체 보기'):performance.now()<notice?'먹이를 뿌렸어요 · 물고기들이 모여듭니다':['드래그로 회전　·　휠로 확대　·　생물·물레방앗간 클릭','추적 중　·　드래그로 회전　·　Esc 전체 보기','물고기 시점　·　드래그로 둘러보기　·　Esc 전체 보기'][mode]
 if(hint.textContent!==msg)hint.textContent=msg
 drawFishDepth();R.render(S,C);requestAnimationFrame(loop);updateMetrics()}
 loop()
