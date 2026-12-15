@@ -122,7 +122,8 @@ let ctx=shadeCanvas.getContext('2d'),grad=ctx.createRadialGradient(64,64,0,64,64
 grad.addColorStop(0,'rgba(0,12,24,.94)');grad.addColorStop(.56,'rgba(0,18,24,.58)');grad.addColorStop(1,'rgba(0,25,35,0)');ctx.fillStyle=grad;ctx.fillRect(0,0,128,128)
 let shade=new T.MeshBasicMaterial({map:new T.CanvasTexture(shadeCanvas),transparent:true,depthWrite:false})
 
-for(let [x,z,h,r] of [[-1.15,-.18,.36,.26],[-.83,.02,.22,.23],[-.55,-.23,.16,.2],[.03,-.31,.13,.19],[.58,-.16,.24,.26],[.96,-.22,.42,.28],[1.23,.04,.18,.18],[.44,.19,.11,.15],[-1.27,.25,.12,.13]]){
+const rockBeds=[[-1.15,-.18,.36,.26],[-.83,.02,.22,.23],[-.55,-.23,.16,.2],[.03,-.31,.13,.19],[.58,-.16,.24,.26],[.96,-.22,.42,.28],[1.23,.04,.18,.18],[.44,.19,.11,.15],[-1.27,.25,.12,.13]]
+for(let [x,z,h,r] of rockBeds){
 obj(S,new T.PlaneGeometry(r*3.4,r*2.7),shade,x,.059,z).rotation.x=-pi/2;for(let i=0;i<19;i++){let a=i*2.4,k=i?rand(.26,.59):1,dx=i?Math.cos(a)*r*.68:0,dz=i?Math.sin(a)*r*.65:0
 stamp(stone(),[0x394859,0x63596a,0x475967,0x365662,0x796279][i%5],v(x+dx,.045+h*k*.4,z+dz),[r*k,h*k*.65,r*k*.84],new T.Quaternion().setFromEuler(new T.Euler(rand(-.2,.2),rand(0,6),rand(-.3,.3))))}
 branch(v(x-.065,h*.8,z-.055),.065,4,[0xff775b,0xca7bfa,0xffae49,0xe95079][anems.length%4])
@@ -334,7 +335,7 @@ for(let j=0;j<6;j++){
    feelers.push({root,side,n})
   }
  }
- shrimp.push({g,x:g.position.x,legs,feelers})}
+ shrimp.push({g,legs,feelers,route:[],pace:rand(.043,.076),step:rand(0,6),pause:0})}
 ﻿function makeMill(){
  const mill=group(S,0,0,.055),hub=group(mill,.083,.194,.06)
  const timber=0x703922,oak=0xb46b35,iron=0x33414a,gold=0xf6b95b
@@ -464,7 +465,112 @@ let specimen=null
 let mode=0,yaw=0,pitch=.095,zoom=1,drag,notice=0,buttons=[...document.querySelectorAll('footer button')]
 function view(i){specimen=null;mode=i;yaw=0;pitch=i===2?0:.095;zoom=1;buttons.forEach((b,j)=>b.classList.toggle('active',j===i));notice=0}
 buttons.forEach((b,i)=>b.onclick=()=>view(i));$('#reset').onclick=()=>view(0);pick.onchange=()=>view(mode||1)
-$('#feed').onclick=()=>{if(food.length>72)return;let x=rand(-.76,.76);for(let i=0;i<24;i++)food.push(ball(S,0xffa132,x+rand(-.22,.22),rand(.91,.99),rand(.16,.38),.006,.006,.006));notice=performance.now()+2500}
+// A connected sand grid, with clearance for the shell and tail.
+const sandNodes=[],grid=new Map()
+for(let i=-35;i<=35;i++)for(let j=-11;j<=11;j++){
+ const x=i*.04,z=j*.04
+ if(Math.abs(x)<.27&&z>-.12&&z<.24)continue
+ if(rockBeds.some(([rx,rz,h,r])=>Math.hypot(x-rx,(z-rz)*1.15)<1.22*r+.044))continue
+ const node={p:v(x,0,z),links:[]}
+ for(const [u,w] of [[i-1,j],[i,j-1]]){
+  const other=grid.get(u+','+w)
+  if(other){other.links.push(node);node.links.push(other)}
+ }
+ grid.set(i+','+j,node)
+}
+const start=grid.get('0,10')
+sandNodes.push(start);start.open=true
+for(const node of sandNodes)for(const other of node.links)if(!other.open){other.open=true;sandNodes.push(other)}
+function closestSand(p){
+ let best=Infinity,found
+ for(const node of sandNodes){
+  let d=(node.p.x-p.x)**2+(node.p.z-p.z)**2
+  if(d<best){best=d;found=node}
+ }
+ return found
+}
+function pathTo(p,end){
+ const first=closestSand(p),queue=[first],parent=new Map([[first,null]])
+ for(const node of queue){
+  if(node===end)break
+  for(const other of node.links)if(!parent.has(other)){queue.push(other);parent.set(other,node)}
+ }
+ const route=[]
+ for(let n=end;n;n=parent.get(n))route.push(n.p)
+ return route.reverse()
+}
+for(const a of shrimp){const p=closestSand(a.g.position).p;a.g.position.set(p.x,.077,p.z)}
+function consume(pellet){
+ S.remove(pellet);food.splice(food.indexOf(pellet),1)
+}
+function forage(dt){
+ for(const pellet of food){
+  if(pellet.landed)continue
+  const p=pellet.position
+  p.y-=dt*pellet.rate
+  if(pellet.missed){
+   p.x+=dt*.016*Math.sin(t*4+pellet.id);p.z+=dt*.009*Math.cos(t*3+pellet.id)
+  }
+  if(p.y<=.061){
+   p.y=.061;pellet.landed=true
+   const a=shrimp.filter(q=>!q.meal).sort((q,r)=>q.g.position.distanceToSquared(p)-r.g.position.distanceToSquared(p))[0]
+   if(a){a.meal=pellet;pellet.owner=a;a.pause=0;a.route=pathTo(a.g.position,closestSand(p))}
+  }
+ }
+ shrimp.forEach((a,i)=>{
+  const {g,legs,feelers}=a,p=g.position
+  if(!a.meal){
+   const next=food.filter(o=>o.landed&&!o.owner).sort((l,r)=>p.distanceToSquared(l.position)-p.distanceToSquared(r.position))[0]
+   if(next){a.meal=next;next.owner=a;a.pause=0;a.route=pathTo(p,closestSand(next.position))}
+  }
+  if(!a.meal&&!a.route.length&&t>=a.pause){
+   const options=sandNodes.filter(n=>n.p.distanceTo(p)>.32)
+   a.route=pathTo(p,options[Math.floor(rand(0,options.length))])
+   a.pace=rand(.048,.084)
+  }
+  while(a.route.length&&Math.hypot(a.route[0].x-p.x,a.route[0].z-p.z)<.028)a.route.shift()
+  if(a.meal&&p.distanceTo(a.meal.position)<.081)a.route.length=0
+  const dest=a.route[0]||a.meal?.position
+  let speed=0
+  if(dest){
+   const dx=dest.x-p.x,dz=dest.z-p.z,dist=Math.hypot(dx,dz)
+   const diff=Math.atan2(-dz,dx)-g.rotation.y,turn=Math.atan2(Math.sin(diff),Math.cos(diff))
+   g.rotation.y+=clamp(turn,-dt*3.8,dt*3.8)
+   const eating=a.meal&&!a.route.length&&(a.chew||dist<.055)
+   if(eating){
+    if(!a.chew&&Math.abs(turn)<.24){a.chew=t;a.pickup=dest.clone()}
+    if(a.chew){
+    const u=clamp((t-a.chew)/1.45,0,1)
+    const grasp=v(.034,-.009,0).applyQuaternion(g.quaternion).add(p)
+    dest.lerpVectors(a.pickup,grasp,T.MathUtils.smoothstep(u,0,.48))
+    a.meal.scale.setScalar(.006*(1-u))
+    g.rotation.z=-.21-.07*Math.sin(22*t)
+    if(u>=1){consume(a.meal);a.meal=null;a.chew=0;a.pause=t+rand(.4,1.2)}}
+   }else{
+    speed=(a.meal?.115:a.pace)*Math.max(0,Math.cos(turn))
+    p.x+=dx/dist*dt*speed;p.z+=dz/dist*dt*speed
+   }
+  }else if(a.pause<=t)a.pause=t+rand(.6,3.2)
+  if(!a.chew)g.rotation.z*=Math.exp(-8*dt)
+  a.step+=dt*(2+speed*135)
+  p.y=.077+.001*Math.sin(a.step)
+  for(let {joint,n,side} of legs){let phase=a.step+n*1.6+side*1.57;joint.rotation.z=.36*Math.sin(phase);joint.rotation.x=.19*side*Math.cos(phase)}
+  for(let {root,n,side} of feelers){root.rotation.y=side*.28*Math.sin(2*t+i+n);root.rotation.z=.21*Math.cos(t*2.8+i+side+n)}
+ })
+}
+$('#feed').onclick=()=>{
+ if(food.length>72)return
+ const x=rand(-.85,.85),candidates=sandNodes.filter(n=>n.p.z>.18&&n.p.z<.44&&Math.abs(n.p.x-x)<.31)
+ // Choose two different failed catches per 24 pellets (8.33% each).
+ const slips=new Set()
+ while(slips.size<2)slips.add(Math.floor(rand(0,24)))
+ for(let i=0;i<24;i++){
+  const spot=candidates[Math.floor(rand(0,candidates.length))].p
+  const pellet=ball(S,0xffa132,spot.x+rand(-.014,.014),rand(.91,.99),spot.z+rand(-.012,.012),.006,.006,.006)
+  pellet.slippery=slips.has(i);pellet.rate=rand(.049,.063);food.push(pellet)
+ }
+ notice=performance.now()+2500
+}
 canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,yaw,pitch,mode]}
 canvas.onpointermove=e=>{if(!drag)return;yaw=drag[2]-(e.clientX-drag[0])*.006;pitch=clamp(drag[3]+(e.clientY-drag[1])*.005,mode===2?-1.45:0,1.48)}
 canvas.onpointerup=e=>{if(drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<5){let ray=new T.Raycaster();ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},C);let hit=ray.intersectObjects([...targets.filter(o=>fishes[o.userData.id].g.visible),...shrimp.map(o=>o.g),...anems.map(o=>o.tent),watermill.mill],true)[0];if(hit&&hit.object.userData.id==null){view(1);specimen=shrimp.find(o=>o.g===hit.object.parent)||anems.find(o=>o.tent===hit.object)||watermill;pitch=.28;zoom=specimen===watermill?1.72:specimen.g?.position?.x!=null?.48:.76}else if(hit){pick.value=hit.object.userData.id;view(1)}}drag=null}
@@ -594,25 +700,26 @@ function loop(){
 let dt=Math.min(timer.getDelta(),.06);t+=dt;clock.value=t;sway(t);watermill.update(dt)
 for(let i=1;i<xyz.length;i+=3)xyz[i]=(xyz[i]+dt*.019)%1
 dots.attributes.position.needsUpdate=true
-shrimp.forEach(({g,x,legs,feelers},i)=>{
- let a=t*.39+i;g.position.x=x+.127*Math.sin(a);g.position.y=.077+.001*Math.sin(23*a);g.rotation.y=pi/2*(1-Math.tanh(5*Math.cos(a)))
- for(let {joint,n,side} of legs){let phase=13*t+n*1.6+side*1.57;joint.rotation.z=.36*Math.sin(phase);joint.rotation.x=.19*side*Math.cos(phase)}
- for(let {root,n,side} of feelers){root.rotation.y=side*.28*Math.sin(2*t+i+n);root.rotation.z=.21*Math.cos(t*2.8+i+side+n)}
-})
-for(let f of food)f.position.y-=dt*.061
+forage(dt)
+const drifting=food.filter(o=>!o.landed&&!o.missed)
 anticipate(dt)
 for(let [j,f] of fishes.entries()){
 let {g,vel,swim,fins}=f,p=g.position;g.visible=mode!==2||j!==+pick.value
 if(t>f.time||!f.goal||p.distanceTo(f.goal)<.09){f.goal=v(rand(-1.28,1.28),rand(.22,.87),rand(-.29,.35));f.time=t+rand(3,9)}
 let near=null,d=10
-for(let a of food){let l=p.distanceTo(a.position);if(l<d){near=a;d=l}}
-if(near&&d<.086){S.remove(near);food.splice(food.indexOf(near),1)}
+for(let a of drifting){if(!a.parent||a.missed)continue;let l=p.distanceTo(a.position);if(l<d){near=a;d=l}}
+if(near&&d<g.scale.x+.027&&t>=(f.biteReady||0)){
+ if(near.slippery){near.missed=true;near.rate=.095;near.position.y-=.014}
+ else consume(near)
+ f.biteReady=t+rand(.23,.44)
+ near=null
+}
 if(f.nextBite==null)f.nextBite=1+j*.63
 if(f.site&&(near||t>f.deadline)){
  f.site.owner=null;f.site=null;f.arrived=0;f.nextBite=t+rand(4,9);f.relocating=false
  f.goal=v(p.x*.82,.62,.32)
 }
-if(!food.length&&!f.site&&t>f.nextBite&&(j%5===1||j%5===4)){
+if(!drifting.length&&!f.site&&t>f.nextBite&&(j%5===1||j%5===4)){
  const free=patches.filter(a=>!a.owner&&a!==f.lastPatch)
  // Leave a neighbouring patch open for fish already feeding.
  if(free.length>(f.relocating?0:1)){
@@ -720,7 +827,6 @@ f.drift.multiplyScalar(Math.exp(-dt*5))
 vel.add(f.drift);p.addScaledVector(vel,dt)
 }
 separate(dt)
-for(let i=food.length-1;i>=0;i--)if(food[i].position.y<.064){S.remove(food[i]);food.splice(i,1)}
 let fish=fishes[+pick.value].g,focus=specimen?(specimen.g?.position||specimen.base.clone().add(v(0,.054,0))):mode?fish.position:v(0,.48,0)
 C.fov=mode===2?clamp(85*zoom,42,112):40;C.updateProjectionMatrix()
 if(mode===2){C.position.copy(focus);let dir=v(Math.cos(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.sin(yaw)*Math.cos(pitch)).applyQuaternion(fish.quaternion);C.lookAt(focus.clone().add(dir))}
