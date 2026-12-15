@@ -1,0 +1,51 @@
+﻿const names=['흰동가리','블루탱','커퍼밴드 나비고기','진주비늘 나비고기','옐로탱']
+const atlas=new T.TextureLoader().load('__ATLAS__')
+atlas.colorSpace=T.SRGBColorSpace;atlas.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy())
+// x, dorsal edge, belly edge, half thickness, extended dorsal and anal fin limits
+const profiles=[
+[[144,278,374,12],[178,278,374,21,190,432],[215,260,386,34,171,450],[260,230,405,48,178,447],[300,204,417,54,199,418],[330,193,418,60,164,423],[368,190,419,66,139,475],[402,190,420,65,145,468],[444,194,419,62,188,423],[490,209,405,55],[535,230,388,45],[568,253,370,35],[596,279,350,22],[610,300,335,12],[614,315,322,1]],
+[[728,292,365,12],[765,292,361,22,240,425],[810,280,376,32,202,454],[863,253,394,46,175,469],[923,223,423,56,154,468],[987,206,442,64,144,470],[1040,201,450,64,148,460],[1090,211,446,60,176,447],[1140,232,430,53],[1180,267,412,40],[1214,309,391,27],[1235,340,375,13],[1241,354,364,1]],
+[[115,939,996,10],[152,923,1006,18,730,1140],[200,888,1044,29,714,1140],[250,843,1080,38,709,1135],[306,802,1099,45,705,1148],[350,784,1100,49,716,1122],[390,792,1097,48,742,1100],[426,819,1088,43,808,1089],[468,887,1069,34],[500,950,1052,23],[532,988,1036,13],[570,1005,1033,8],[605,1010,1029,5],[609,1019,1023,1]],
+[[741,934,994,10],[780,911,1015,19,793,1115],[829,871,1040,29,778,1110],[884,829,1067,39,762,1098],[936,800,1083,46,754,1088],[993,782,1080,51,754,1090],[1048,786,1071,49,772,1077],[1094,813,1053,41],[1131,866,1025,33],[1165,905,1005,22],[1196,930,981,14],[1234,943,964,6],[1240,954,959,1]]]
+const tails=[[[10,310,356],[25,267,392],[60,246,414],[92,251,406],[120,266,389],[145,278,374]],[[646,261,406],[674,268,397],[710,284,377],[730,292,365]],[[14,931,980],[33,880,1024],[57,860,1044],[84,891,1025],[117,939,996]],[[642,872,1056],[674,888,1035],[706,914,1013],[744,934,994]]]
+function photoFish(g,index,id){
+let i=index===4?1:index,rows=profiles[i],start=rows[0][0],end=rows.at(-1)[0],mid=(start+end)/2,cy=[322,329,965,953][i],unit=2/(end-start)
+let tail=group(g,(start-mid)*unit,0,0)
+function surface(parent,grid,n,kind){
+let coords=[],uv=[],tri=[],opacity=[]
+for(let a=0;a<grid.length;a++)for(let b=0;b<=n;b++){
+let [x,y,z,alpha]=grid[a](b/n)
+coords.push((x-(parent===tail?start:mid))*unit,(cy-y)*unit,z*unit)
+uv.push(x/1254,1-y/1254);opacity.push(alpha)
+let q=a*(n+1)+b;if(a&&b)tri.push(q-n-2,q-1,q,q-n-2,q,q-n-1)}
+let geo=new T.BufferGeometry()
+for(let [name,data,size] of [['position',coords,3],['uv',uv,2],['density',opacity,1]])geo.setAttribute(name,new T.Float32BufferAttribute(data,size))
+geo.setIndex(tri);geo.computeVertexNormals()
+let m=new T.MeshStandardMaterial({map:atlas,side:T.DoubleSide,roughness:.51,transparent:!!kind,depthWrite:!kind,alphaTest:kind?.09:.44})
+m.forceSinglePass=true
+m.customProgramCacheKey=()=>kind+'-'+index
+m.onBeforeCompile=s=>{
+s.uniforms.t=clock
+s.vertexShader='attribute float density;varying float dens;uniform float t;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+dens=density;
+transformed.z+=${kind===2?'0.044*position.x*sin(t*13.+position.y*4.)':'0.048*pow(max(0.,-position.x),2.)*sin(t*11.+position.x*3.+modelMatrix[3].x*4.)'};`)
+s.fragmentShader='varying float dens;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+${index===4?'float lum=dot(diffuseColor.rgb,vec3(.26,.58,.16));if(distance(vMapUv*1254.,vec2(1144.,965.))>23.)diffuseColor.rgb=vec3(1.,.74,.018)*(.68+.55*lum);':''}
+${kind?'diffuseColor.a*=clamp(dens+.15*pow(.5+.5*sin(vMapUv.x*1400.+vMapUv.y*310.),5.),.2,1.);':''}
+diffuseColor.rgb*=1.09;`)}
+let mesh=obj(parent,geo,m,0,0,0);mesh.castShadow=!kind;mesh.userData.id=id;targets.push(mesh);return mesh}
+// Elliptical cross sections with photographic UVs shared by both flanks
+let curve=new T.CatmullRomCurve3(rows.map(([x,a,b])=>v(x,a,b)))
+let rings=Array.from({length:73},(_,j)=>{
+let {x,y:a,z:b}=curve.getPoint(j/72),k=Math.max(1,rows.findIndex(r=>r[0]>=x)),r=rows[k-1],s=rows[k],d=T.MathUtils.lerp(r[3],s[3],(x-r[0])/(s[0]-r[0]))
+return u=>[x,(a+b)/2-(b-a)*.5*Math.cos(u*2*pi),d*Math.sin(u*2*pi),1]})
+surface(g,rings,40,0)
+for(let side of [1,2]){
+let strip=rows.map(r=>u=>[r[0],T.MathUtils.lerp(r[side]+(side===1?3:-3),r[side+3]??r[side],u),Math.sin(u*pi)*3,.95-u*(i>1?.31:.44)])
+surface(g,strip,10,1)}
+surface(tail,tails[i].map(([x,a,b])=>u=>[x,a+(b-a)*u,3*Math.sin(pi*u),i>1?.39+.28*Math.sin(pi*u):.57+.26*Math.sin(pi*u)]),24,2)
+return tail}
+for(let j=0;j<20;j++){
+let i=j%5,g=group(S,(j%5-2)*.54+rand(-.1,.1),.32+Math.floor(j/5)*.15,rand(.09,.35))
+g.scale.setScalar(rand(.078,.094)*(i===0?.87:1))
+let tail=photoFish(g,i,j)
