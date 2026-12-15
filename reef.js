@@ -209,6 +209,8 @@ function sway(t){
  }
  for(let {patch} of patches)patch.scale.y+=(1-patch.scale.y)*.003
 }
+const fishAndShrimpScale=.75
+const shrimpHeight=.077-.024*(1-fishAndShrimpScale)
 const fishes=[],shrimp=[],food=[],targets=[]
 ﻿const names=['흰동가리','블루탱','커퍼밴드 나비고기','진주비늘 나비고기','옐로탱']
 const atlas=new T.TextureLoader().load('__ATLAS__')
@@ -340,7 +342,7 @@ return {swim,fins}}
 for(let j=0;j<20;j++){
 let i=j%5,g=group(S,((j+Math.floor(j/5)*2)%5-2)*.54+rand(-.1,.1),.32+Math.floor(j/5)*.15,rand(.09,.35))
 const sizeRank=(Math.floor(j/5)+i*3)%4
-g.scale.setScalar([.075*.75,.086,.09,.085,.083][i]*[.87,.96,1.045,1.13][sizeRank]*rand(.99,1.01))
+g.scale.setScalar(fishAndShrimpScale*[.075*.75,.086,.09,.085,.083][i]*[.87,.96,1.045,1.13][sizeRank]*rand(.99,1.01))
 let rig=photoFish(g,i,j)
 
 let dir=j%3?1:-1
@@ -361,7 +363,7 @@ diffuseColor.rgb*=.51+.51*noise3(skin*17.)+.37*spot;
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.,.72,.39),.38*edge+.64*smoothstep(.72,.91,spot));
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.96,.79,.56),smoothstep(.8,.92,skin.y+.06*sin(skin.x*17.)));`)}
 for(let j=0;j<6;j++){
- let g=group(S,-1.08+j*.435,.077,.364+.024*Math.sin(j)),legs=[],feelers=[]
+ let g=group(S,-1.08+j*.435,shrimpHeight,.364+.024*Math.sin(j)),legs=[],feelers=[]
  obj(g,new T.PlaneGeometry(.124,.056),shade,0,-.019,0).rotation.x=-pi/2
  shellPart(g,shell,.016,.004,0,.023,.011,.01)
  shellPart(g,glass,.017,.003,0,.024,.012,.011)
@@ -393,6 +395,7 @@ for(let j=0;j<6;j++){
    feelers.push({root,side,n})
   }
  }
+ g.scale.setScalar(fishAndShrimpScale)
  shrimp.push({g,legs,feelers,route:[],pace:rand(.043,.076),step:rand(0,6),pause:0})}
 ﻿function makeMill(){
  const mill=group(S,0,0,.055),hub=group(mill,.083,.194,.06)
@@ -833,7 +836,7 @@ function pathTo(p,end){
  for(let n=end;n;n=parent.get(n))route.push(n.p)
  return route.reverse()
 }
-for(const a of shrimp){const p=closestSand(a.g.position).p;a.g.position.set(p.x,.077,p.z)}
+for(const a of shrimp){const p=closestSand(a.g.position).p;a.g.position.set(p.x,shrimpHeight,p.z)}
 function consume(pellet){
  S.remove(pellet);food.splice(food.indexOf(pellet),1)
 }
@@ -870,12 +873,12 @@ function forage(dt){
    const dx=dest.x-p.x,dz=dest.z-p.z,dist=Math.hypot(dx,dz)
    const diff=Math.atan2(-dz,dx)-g.rotation.y,turn=Math.atan2(Math.sin(diff),Math.cos(diff))
    g.rotation.y+=clamp(turn,-dt*3.8,dt*3.8)
-   const eating=a.meal&&!a.route.length&&(a.chew||dist<.055)
+   const eating=a.meal&&!a.route.length&&(a.chew||dist<.055*fishAndShrimpScale)
    if(eating){
     if(!a.chew&&Math.abs(turn)<.24){a.chew=t;a.pickup=dest.clone()}
     if(a.chew){
     const u=clamp((t-a.chew)/1.45,0,1)
-    const grasp=v(.034,-.009,0).applyQuaternion(g.quaternion).add(p)
+    const grasp=v(.034,-.009,0).multiplyScalar(fishAndShrimpScale).applyQuaternion(g.quaternion).add(p)
     dest.lerpVectors(a.pickup,grasp,T.MathUtils.smoothstep(u,0,.48))
     a.meal.scale.setScalar(.006*(1-u))
     g.rotation.z=-.21-.07*Math.sin(22*t)
@@ -887,7 +890,7 @@ function forage(dt){
   }else if(a.pause<=t)a.pause=t+rand(.6,3.2)
   if(!a.chew)g.rotation.z*=Math.exp(-8*dt)
   a.step+=dt*(2+speed*135)
-  p.y=.077+.001*Math.sin(a.step)
+  p.y=shrimpHeight+.001*Math.sin(a.step)
   for(let {joint,n,side} of legs){let phase=a.step+n*1.6+side*1.57;joint.rotation.z=.36*Math.sin(phase);joint.rotation.x=.19*side*Math.cos(phase)}
   for(let {root,n,side} of feelers){root.rotation.y=side*.28*Math.sin(2*t+i+n);root.rotation.z=.21*Math.cos(t*2.8+i+side+n)}
  })
