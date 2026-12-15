@@ -112,8 +112,8 @@ function twig(a,b,r,c){stamp(tube,c,a.clone().lerp(b,.5),[r,a.distanceTo(b),r],n
 for(let i=0;i<1250;i++){let r=rand(.002,.012);stamp(low,[0xecdaac,0xa69483,0xfff3cd,0x948d87][i%4],v(rand(-1.48,1.48),.051,rand(-.48,.48)),[r,r*.55,r*.8])}
 function branch(p,r,n,c){let b=p.clone().add(v(rand(-1,1),rand(.7,1.6),rand(-.6,.6)).multiplyScalar(r));twig(p,b,r*.19,c);stamp(low,c,b,[r*.18,r*.18,r*.18]);if(n)for(let i=0;i<3;i++)branch(b,r*.75,n-1,c)}
 let anems=[],sites=[]
-function stone(){
-let geo=new T.IcosahedronGeometry(1,10),p=geo.attributes.position,seed=rand(0,200)
+function stone(detail){
+let geo=new T.IcosahedronGeometry(1,detail),p=geo.attributes.position,seed=rand(0,200)
 for(let i=0;i<p.count;i++){
 let a=v().fromBufferAttribute(p,i),{x,y,z}=a
 geo.attributes.normal.setXYZ(i,x+.13*Math.cos(11*z+seed+3*x),y+.12*Math.sin(12*x+seed),z+.16*Math.cos(y*13+seed));a.multiplyScalar(1+.13*Math.sin(x*6+seed)*Math.cos(7*y+z*4)+.078*Math.cos(11*z+seed+3*x)*Math.sin(y*12)+.05*Math.cos(24*x+y*18+seed)*Math.sin(z*21))
@@ -127,13 +127,13 @@ let shade=new T.MeshBasicMaterial({map:new T.CanvasTexture(shadeCanvas),transpar
 const rockBeds=[[-1.15,-.18,.36,.26],[-.83,.02,.22,.23],[-.55,-.23,.16,.2],[.03,-.31,.13,.19],[.58,-.16,.24,.26],[.96,-.22,.42,.28],[1.23,.04,.18,.18],[.44,.19,.11,.15],[-1.27,.25,.12,.13]]
 for(let [x,z,h,r] of rockBeds){
 obj(S,new T.PlaneGeometry(r*3.4,r*2.7),shade,x,.059,z).rotation.x=-pi/2;for(let i=0;i<19;i++){let a=i*2.4,k=i?rand(.26,.59):1,dx=i?Math.cos(a)*r*.68:0,dz=i?Math.sin(a)*r*.65:0
-stamp(stone(),[0x394859,0x63596a,0x475967,0x365662,0x796279][i%5],v(x+dx,.045+h*k*.4,z+dz),[r*k,h*k*.65,r*k*.84],new T.Quaternion().setFromEuler(new T.Euler(rand(-.2,.2),rand(0,6),rand(-.3,.3))))}
+stamp(stone(i===0?10:k>.505?8:6),[0x394859,0x63596a,0x475967,0x365662,0x796279][i%5],v(x+dx,.045+h*k*.4,z+dz),[r*k,h*k*.65,r*k*.84],new T.Quaternion().setFromEuler(new T.Euler(rand(-.2,.2),rand(0,6),rand(-.3,.3))))}
 branch(v(x-.065,h*.8,z-.055),.065,4,[0xff775b,0xca7bfa,0xffae49,0xe95079][anems.length%4])
 let base=v(x+.04,h+.035,z+.038),c=[0xfd649d,0x61f6b1,0xffa854,0xbd82ff][anems.length%4]
 if(Math.abs(x)>.3)sites.push(v(x-.02,.045+h*.72,.49))
 ball(S,new T.MeshStandardMaterial({color:c,roughness:.32}),...base,.061,.039,.056)
 ball(S,0x823b31,base.x,base.y+.039,base.z,.013,.005,.008)
-let tent=new T.InstancedMesh(new T.SphereGeometry(1,8,16),tentacleMaterial(c),128);S.add(tent);anems.push({base,tent})
+let tent=new T.InstancedMesh(new T.SphereGeometry(1,8,12),tentacleMaterial(c),128);S.add(tent);anems.push({base,tent})
 }
 let reef=obj(S,mergeGeometries(pieces),reefMaterial(`
 float n=noise3(w*25.)*.48+noise3(w*69.)*.3+noise3(w*181.)*.22;
@@ -265,17 +265,18 @@ ${closed?'diffuseColor.rgb=mix(vec3(.95,.188,.008),diffuseColor.rgb,smoothstep(.
 let mesh=obj(parent,geo,m,0,0,0);mesh.layers.enable(1);mesh.userData.id=id;targets.push(mesh);return mesh}
 // Elliptical cross sections with photographic UVs shared by both flanks
 let curve=new T.CatmullRomCurve3(rows.map(([x,a,b])=>v(x,a,b)))
-let rings=Array.from({length:73},(_,j)=>{
-let {x,y:a,z:b}=curve.getPoint(j/72),k=x>=end?rows.length-1:Math.max(1,rows.findIndex(r=>r[0]>=x)),r=rows[k-1],s=rows[k],d=T.MathUtils.lerp(r[3],s[3],(x-r[0])/(s[0]-r[0]))
+const samples=45
+let rings=Array.from({length:samples+1},(_,j)=>{
+let {x,y:a,z:b}=curve.getPoint(j/samples),k=x>=end?rows.length-1:Math.max(1,rows.findIndex(r=>r[0]>=x)),r=rows[k-1],s=rows[k],d=T.MathUtils.lerp(r[3],s[3],(x-r[0])/(s[0]-r[0]))
 return u=>[x,(a+b)/2-(b-a)*.5*Math.cos(u*2*pi),d*Math.sin(u*2*pi),1]})
 if(i===0){
  // Taper the caudal peduncle into the fin instead of leaving a flat cut.
- for(let j=1;j<=5;j++){
-  const t=j*pi/12
+ for(let j=1;j<=3;j++){
+  const t=j*pi/8
   rings.unshift(u=>[144-8*Math.sin(t),326-48*Math.cos(t)*Math.cos(u*2*pi),12*Math.cos(t)*Math.sin(u*2*pi),1])
  }
 }
-surface(g,rings,40,0)
+surface(g,rings,24,0)
 for(let side of [1,2]){
 let strip=(i===0?rows.slice(0,10):rows).map(r=>u=>[r[0],T.MathUtils.lerp(r[side]+(side===1?3:-3),r[side+3]??r[side],u),Math.sin(u*pi)*3,.95-u*(i>1?.31:.44)])
 if(i===0||i>1){
@@ -288,13 +289,13 @@ const ends=[
 const lower=[[[157,405,409],[163,390,425],[178,374,432]],[],[[81,1080,1095],[91,1026,1122],[115,996,1135]],[[708,1074,1088],[719,1035,1105],[741,994,1111]]]
 let extra=(side===1?ends:lower)[i].map(([x,a,b])=>u=>[x,side===1?b+(a-b)*u:a+(b-a)*u,3*Math.sin(u*pi),.88-.19*u])
 strip.splice(0,1,...extra)}
-surface(g,strip,16,1)}
-surface(tail,(i===0?[...tails[i],[151,282,370]]:tails[i]).map(([x,a,b])=>u=>[x,a+(b-a)*u,3*Math.sin(pi*u),i>1?.39+.28*Math.sin(pi*u):.57+.26*Math.sin(pi*u)]),24,2)
+surface(g,strip,8,1)}
+surface(tail,(i===0?[...tails[i],[151,282,370]]:tails[i]).map(([x,a,b])=>u=>[x,a+(b-a)*u,3*Math.sin(pi*u),i>1?.39+.28*Math.sin(pi*u):.57+.26*Math.sin(pi*u)]),12,2)
 // Pectoral fans, hinged just behind each gill. UVs follow the rays in the atlas.
 const [ox,oy,depth,ex,ey,span]=[[449,340,53,357,336,62],[1082,375,54,1000,330,47],[406,1016,44,312,1018,48],[1072,1000,41,988,1000,41]][i]
 for(const side of [-1,1]){
  const hinge=group(g,(ox-mid)*unit,(cy-oy)*unit,side*depth*unit)
- const geo=new T.PlaneGeometry(1,1,14,18),pos=geo.attributes.position,uv=geo.attributes.uv
+ const geo=new T.PlaneGeometry(1,1,9,14),pos=geo.attributes.position,uv=geo.attributes.uv
  for(let k=0;k<pos.count;k++){
   const u=uv.getX(k),r=uv.getY(k)*2-1,reach=u*(1-.25*r*r)
   const dx=(ex-ox)*reach,dy=(ey-oy)*reach+r*span*(.13+.87*u)
@@ -324,6 +325,8 @@ let dir=j%3?1:-1
 g.rotation.set(0,dir===1?0:pi,0,'YZX')
   fishes.push({g,...rig,vel:v(dir*.13,0,0),goal:null,time:0,turn:0,lift:0,beat:j*1.71,speed:.13})
 pick.add(new Option(names[i]+'  '+String(1+Math.floor(j/5)).padStart(2,'0'),j))}
+const shellSphere=new T.SphereGeometry(1,17,12)
+const shellPart=(p,c,...args)=>obj(p,shellSphere,c,...args)
 const shell=new T.MeshStandardMaterial({color:0xe83316,roughness:.22}),ivory=new T.MeshStandardMaterial({color:0xfff9d8,roughness:.27})
 const glass=new T.MeshStandardMaterial({color:0xffb976,roughness:.16,transparent:true,opacity:.27,depthWrite:false})
 function filament(g,pts,r,c){return obj(g,new T.TubeGeometry(new T.CatmullRomCurve3(pts),14,r,5,false),c,0,0,0)}
@@ -338,23 +341,23 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.96,.79,.56),smoothstep(.8,.92,skin.y
 for(let j=0;j<6;j++){
  let g=group(S,-1.08+j*.435,.077,.364+.024*Math.sin(j)),legs=[],feelers=[]
  obj(g,new T.PlaneGeometry(.124,.056),shade,0,-.019,0).rotation.x=-pi/2
- ball(g,shell,.016,.004,0,.023,.011,.01)
- ball(g,glass,.017,.003,0,.024,.012,.011)
+ shellPart(g,shell,.016,.004,0,.023,.011,.01)
+ shellPart(g,glass,.017,.003,0,.024,.012,.011)
  for(let n=0;n<7;n++){
   let x=-.004-n*.006,y=.007-.0005*n*n,k=1-n*.078
-  let segment=ball(g,n===5?ivory:shell,x,y,0,.0075,.011*k,.01*k)
+  let segment=shellPart(g,n===5?ivory:shell,x,y,0,.0075,.011*k,.01*k)
   segment.rotation.z=n*.125
-  ball(g,ivory,x,y+.009*k,0,.006,.0022,.0029)
-  for(let side of [-1,1])ball(g,0xffae59,x,y-.003,.009*k*side,.002,.002,.001)
+  shellPart(g,ivory,x,y+.009*k,0,.006,.0022,.0029)
+  for(let side of [-1,1])shellPart(g,0xffae59,x,y-.003,.009*k*side,.002,.002,.001)
  }
  for(let k=-2;k<=2;k++){
-  let fan=ball(g,k%2?ivory:shell,-.048,-.012,k*.0038,.011,.0015,.0038)
+  let fan=shellPart(g,k%2?ivory:shell,-.048,-.012,k*.0038,.011,.0015,.0038)
   fan.rotation.y=k*.31;fan.rotation.z=.26
  }
  filament(g,[v(-.01,.016,0),v(.021,.015,0),v(.047,.012,0)],.002,ivory)
  for(let side of [-1,1]){
-  ball(g,0x160c0a,.033,.011,.008*side,.0034,.0036,.0035)
-  ball(g,0xffffff,.034,.0125,.0108*side,.0009,.0009,.0009)
+  shellPart(g,0x160c0a,.033,.011,.008*side,.0034,.0036,.0035)
+  shellPart(g,0xffffff,.034,.0125,.0108*side,.0009,.0009,.0009)
   filament(g,[v(.027,-.003,.005*side),v(.036,-.01,.014*side),v(.05,-.014,.012*side)],.00125,ivory)
  for(let sign of [-1,1])filament(g,[v(.049,-.014,.012*side),v(.054,-.014+sign*.002,.012*side),v(.059,-.015,.012*side)],.00087,shell)
  for(let n=0;n<5;n++){
@@ -435,7 +438,7 @@ for(let j=0;j<6;j++){
  block(mill,iron,.163,.074,.06,.057,.019,.052)
  block(mill,0x78a3ad,.163,.085,.06,.047,.006,.041)
  for(let k=-2;k<=2;k++)ball(mill,0x172934,.163+.008*k,.088,.06,.002,.001,.002)
- const bubbles=new T.InstancedMesh(new T.SphereGeometry(1,12,10),new T.ShaderMaterial({
+ const bubbles=new T.InstancedMesh(new T.SphereGeometry(1,10,8),new T.ShaderMaterial({
   transparent:true,depthWrite:false,vertexShader:`varying vec3 n;void main(){
    n=normalize(normalMatrix*mat3(instanceMatrix)*normal);
    gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
@@ -927,6 +930,8 @@ let msg=specimen===watermill?'물레방앗간 · 드래그로 회전 · Esc 전�
 if(hint.textContent!==msg)hint.textContent=msg
 drawFishDepth();R.render(S,C);requestAnimationFrame(loop);updateMetrics()}
 loop()
+
+
 
 
 
