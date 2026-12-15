@@ -282,7 +282,8 @@ for(const side of [-1,1]){
 return {swim,fins}}
 for(let j=0;j<20;j++){
 let i=j%5,g=group(S,((j+Math.floor(j/5)*2)%5-2)*.54+rand(-.1,.1),.32+Math.floor(j/5)*.15,rand(.09,.35))
-g.scale.setScalar(rand(.078,.094)*(i===0?.87:1))
+const sizeRank=(Math.floor(j/5)+i*3)%4
+g.scale.setScalar([.075*.75,.086,.09,.085,.083][i]*[.87,.96,1.045,1.13][sizeRank]*rand(.99,1.01))
 let rig=photoFish(g,i,j)
 
 let dir=j%3?1:-1
@@ -471,6 +472,124 @@ canvas.onpointercancel=()=>drag=null
 canvas.onwheel=e=>zoom=clamp(zoom*Math.exp(e.deltaY*.001),.32,1.8)
 onkeydown=e=>{if(e.key==='Escape')view(0)}
 let timer=new T.Clock(),t=0
+﻿const limitsLo=v(-1.34,.135,-.365),limitsHi=v(1.34,.885,.365)
+const axes=[v(1,0,0),v(0,1,0),v(0,0,1)]
+// Local extents include the fin fan and maximum lateral excursion of the tail.
+for(const [j,f] of fishes.entries()){
+ const [back,low,high]=[[1.61,.73,.81],[1.37,.62,.76],[1.46,.91,1.10],[1.44,.71,.84],[1.37,.62,.76]][j%5]
+ const k=f.g.scale.x
+ f.box={offset:v((1.05-back)/2,(high-low)/2,0).multiplyScalar(k),center:v(),dirs:axes.map(()=>v()),half:[(1.05+back)*k/2,(low+high)*k/2,.76*k]}
+ f.radius=Math.hypot(...f.box.half)
+ f.savedRotation=new T.Quaternion();f.avoid=v();f.steer=v();f.previous=v();f.drift=v()
+}
+function orient(f){
+ const b=f.box
+ b.center.copy(b.offset).applyQuaternion(f.g.quaternion).add(f.g.position)
+ for(let i=0;i<3;i++)b.dirs[i].copy(axes[i]).applyQuaternion(f.g.quaternion)
+}
+const normal=v(),cross=v(),delta=v(),relative=v(),passing=v()
+function extent(b,n){
+ return b.half[0]*Math.abs(n.dot(b.dirs[0]))+b.half[1]*Math.abs(n.dot(b.dirs[1]))+b.half[2]*Math.abs(n.dot(b.dirs[2]))
+}
+// Separating-axis test, including edge-to-edge contact on banked turns.
+function overlap(a,b){
+ delta.subVectors(a.center,b.center)
+ let depth=Infinity
+ for(let i=0;i<15;i++){
+  const n=i<3?a.dirs[i]:i<6?b.dirs[i-3]:cross.crossVectors(a.dirs[Math.floor((i-6)/3)],b.dirs[i%3])
+  if(i>=6){if(n.lengthSq()<1e-10)continue;n.normalize()}
+  const signed=delta.dot(n),gap=extent(a,n)+extent(b,n)-Math.abs(signed)
+  if(gap<=0)return 0
+  if(gap<depth){depth=gap;normal.copy(n).multiplyScalar(signed<0?-1:1)}
+ }
+ return depth
+}
+function anticipate(dt){
+ for(const f of fishes){orient(f);f.previous.copy(f.g.position);f.savedRotation.copy(f.g.quaternion);f.steer.set(0,0,0)}
+ for(let i=0;i<fishes.length;i++)for(let j=i+1;j<fishes.length;j++){
+  const a=fishes[i],b=fishes[j]
+  delta.subVectors(a.box.center,b.box.center)
+  if(delta.lengthSq()>.49)continue
+  relative.subVectors(a.vel,b.vel)
+  const ahead=clamp(-delta.dot(relative)/(relative.lengthSq()+.0001),0,.8)
+  passing.copy(delta).addScaledVector(relative,ahead)
+  const miss=passing.length(),margin=(a.g.scale.x+b.g.scale.x)*1.23
+  if(miss>=margin)continue
+  if(miss<.025){
+   cross.crossVectors(relative,up)
+   if(cross.lengthSq()<.00001)cross.set(0,0,1)
+   cross.normalize()
+   if(cross.dot(passing)<0)cross.negate()
+   passing.addScaledVector(cross,.032)
+  }
+  passing.normalize().multiplyScalar(.21*(1-miss/margin)*(1-.45*ahead))
+  a.steer.add(passing);b.steer.sub(passing)
+ }
+ for(const f of fishes)f.avoid.lerp(f.steer.clampLength(0,.235),1-Math.exp(-dt*8))
+}
+// At a wall, only remove the blocked components of the contact normal.
+const moveA=v(),moveB=v()
+function freeDirection(out,p,sign){
+ out.copy(normal).multiplyScalar(sign)
+ for(const k of ['x','y','z']){
+  if((out[k]>0&&p[k]>=limitsHi[k]-1e-6)||(out[k]<0&&p[k]<=limitsLo[k]+1e-6))out[k]=0
+ }
+ return out.lengthSq()
+}
+function separate(dt){
+ for(const f of fishes){f.g.position.clamp(limitsLo,limitsHi);orient(f)}
+ for(let pass=0;pass<64;pass++){
+  let worst=0
+  for(let i=0;i<fishes.length;i++)for(let j=i+1;j<fishes.length;j++){
+   const a=fishes[i],b=fishes[j]
+   if(a.box.center.distanceToSquared(b.box.center)>(a.radius+b.radius)**2)continue
+   const d=overlap(a.box,b.box)
+   if(!d)continue
+   worst=Math.max(worst,d)
+   const wa=(a.arrived?.03:1)/a.g.scale.x**2,wb=(b.arrived?.03:1)/b.g.scale.x**2
+   const distance=d+.00035
+   const massA=wa*freeDirection(moveA,a.g.position,1)
+   const massB=wb*freeDirection(moveB,b.g.position,-1)
+   const mass=massA+massB
+   if(mass<.025*(wa+wb)){
+    moveA.copy(normal);moveB.copy(normal).negate()
+   }
+   const divisor=mass<.025*(wa+wb)?wa+wb:Math.max(mass,.2*(wa+wb))
+   const share=wa/(wa+wb)
+   const closing=Math.min(0,relative.subVectors(a.vel,b.vel).dot(normal))
+   for(const f of [a,b]){
+    const fraction=f===a?share:share-1
+    f.g.position.addScaledVector(f===a?moveA:moveB,distance*(f===a?wa:wb)/divisor).clamp(limitsLo,limitsHi)
+    f.box.center.copy(f.box.offset).applyQuaternion(f.g.quaternion).add(f.g.position)
+    if(closing<0){
+     f.vel.addScaledVector(normal,-closing*fraction)
+     f.drift.addScaledVector(normal,-closing*fraction*.58).clampLength(0,.15)
+     f.avoid.addScaledVector(normal,-closing*fraction*.45).clampLength(0,.24)
+    }
+   }
+  }
+  if(worst===0)break
+  if(pass===63){
+   // Reject only unresolved poses and any new contacts created by their rollback.
+   const blocked=new Set()
+   for(let round=0;round<fishes.length;round++){
+    const count=blocked.size
+    for(let i=0;i<fishes.length;i++)for(let j=i+1;j<fishes.length;j++){
+     const a=fishes[i],b=fishes[j]
+     if(!overlap(a.box,b.box))continue
+     for(const f of [a,b]){
+      f.g.position.copy(f.previous);f.g.quaternion.copy(f.savedRotation);orient(f)
+      f.speed*=.7;blocked.add(f)
+     }
+    }
+    if(count===blocked.size)break
+   }
+  }
+ }
+ for(const f of fishes)f.vel.subVectors(f.g.position,f.previous).divideScalar(Math.max(.0001,dt)).clampLength(0,.58)
+}
+anticipate(.016);separate(.016)
+
 function loop(){
 let dt=Math.min(timer.getDelta(),.06);t+=dt;clock.value=t;sway(t);watermill.update(dt)
 for(let i=1;i<xyz.length;i+=3)xyz[i]=(xyz[i]+dt*.019)%1
@@ -481,6 +600,7 @@ shrimp.forEach(({g,x,legs,feelers},i)=>{
  for(let {root,n,side} of feelers){root.rotation.y=side*.28*Math.sin(2*t+i+n);root.rotation.z=.21*Math.cos(t*2.8+i+side+n)}
 })
 for(let f of food)f.position.y-=dt*.061
+anticipate(dt)
 for(let [j,f] of fishes.entries()){
 let {g,vel,swim,fins}=f,p=g.position;g.visible=mode!==2||j!==+pick.value
 if(t>f.time||!f.goal||p.distanceTo(f.goal)<.09){f.goal=v(rand(-1.28,1.28),rand(.22,.87),rand(-.29,.35));f.time=t+rand(3,9)}
@@ -504,7 +624,6 @@ if(!food.length&&!f.site&&t>f.nextBite&&(j%5===1||j%5===4)){
  }else if(f.relocating&&t>f.nextBite+2){f.relocating=false;f.nextBite=t+rand(5,10)}
 }
 let aim=(near?.position||f.goal).clone().sub(p).normalize().multiplyScalar(near?.34:.115+.012*(j%5))
-for(let o of fishes){let delta=p.clone().sub(o.g.position),l=delta.length();if(l<.16&&l>0)aim.addScaledVector(delta,(.16-l)*1.35/l)}
 if(p.z<.19&&p.y<.59&&Math.abs(p.x)>.48){aim.z+=.22;aim.y+=.14}
 // Steer through an arc, slowing before tight turns and alternating strokes with glides.
 const ease=rate=>1-Math.exp(-dt*rate)
@@ -567,6 +686,7 @@ if(Math.abs(p.x)<.35&&p.y<.46&&p.z>-.18&&p.z<.29){
  const strength=(1-T.MathUtils.smoothstep(Math.abs(p.x),.22,.35))*(1-T.MathUtils.smoothstep(p.y,.35,.46))
  aim.y+=.32*strength;aim.z+=(p.z>.045?.27:-.27)*strength
 }
+aim.add(f.avoid)
 let diff=Math.atan2(-aim.z,aim.x)-g.rotation.y
 diff=Math.atan2(Math.sin(diff),Math.cos(diff))
 if(Math.abs(diff)>2.82&&Math.abs(f.turn)>.4)diff=Math.sign(f.turn)*Math.abs(diff)
@@ -596,8 +716,10 @@ for(const {hinge,side,stroke} of fins){
 g.rotation.y+=steering*.34*dt
 let forward=f.speed*Math.cos(g.rotation.z)
 vel.set(Math.cos(g.rotation.y)*forward,f.speed*Math.sin(g.rotation.z)+.052*f.lift*(1+.25*Math.sin(f.beat))+.018*thrust,-Math.sin(g.rotation.y)*forward)
-p.addScaledVector(vel,dt);p.clamp(v(-1.36,.135,-.39),v(1.36,.91,.4))
+f.drift.multiplyScalar(Math.exp(-dt*5))
+vel.add(f.drift);p.addScaledVector(vel,dt)
 }
+separate(dt)
 for(let i=food.length-1;i>=0;i--)if(food[i].position.y<.064){S.remove(food[i]);food.splice(i,1)}
 let fish=fishes[+pick.value].g,focus=specimen?(specimen.g?.position||specimen.base.clone().add(v(0,.054,0))):mode?fish.position:v(0,.48,0)
 C.fov=mode===2?clamp(85*zoom,42,112):40;C.updateProjectionMatrix()
@@ -607,6 +729,7 @@ let msg=specimen===watermill?'물레방앗간 · 드래그로 회전 · Esc 전�
 if(hint.textContent!==msg)hint.textContent=msg
 drawFishDepth();R.render(S,C);requestAnimationFrame(loop)}
 loop()
+
 
 
 

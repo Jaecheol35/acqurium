@@ -1,0 +1,84 @@
+﻿const limitsLo=v(-1.34,.135,-.365),limitsHi=v(1.34,.885,.365)
+const axes=[v(1,0,0),v(0,1,0),v(0,0,1)]
+// Local extents include the fin fan and maximum lateral excursion of the tail.
+for(const [j,f] of fishes.entries()){
+ const [back,low,high]=[[1.61,.73,.81],[1.37,.62,.76],[1.46,.91,1.10],[1.44,.71,.84],[1.37,.62,.76]][j%5]
+ const k=f.g.scale.x
+ f.box={offset:v((1.05-back)/2,(high-low)/2,0).multiplyScalar(k),center:v(),dirs:axes.map(()=>v()),half:[(1.05+back)*k/2,(low+high)*k/2,.76*k]}
+ f.radius=Math.hypot(...f.box.half)
+ f.avoid=v();f.steer=v();f.previous=v();f.drift=v()
+}
+function orient(f){
+ const b=f.box
+ b.center.copy(b.offset).applyQuaternion(f.g.quaternion).add(f.g.position)
+ for(let i=0;i<3;i++)b.dirs[i].copy(axes[i]).applyQuaternion(f.g.quaternion)
+}
+const normal=v(),cross=v(),delta=v(),relative=v(),passing=v()
+function extent(b,n){
+ return b.half[0]*Math.abs(n.dot(b.dirs[0]))+b.half[1]*Math.abs(n.dot(b.dirs[1]))+b.half[2]*Math.abs(n.dot(b.dirs[2]))
+}
+// Separating-axis test, including edge-to-edge contact on banked turns.
+function overlap(a,b){
+ delta.subVectors(a.center,b.center)
+ let depth=Infinity
+ for(let i=0;i<15;i++){
+  const n=i<3?a.dirs[i]:i<6?b.dirs[i-3]:cross.crossVectors(a.dirs[Math.floor((i-6)/3)],b.dirs[i%3])
+  if(i>=6){if(n.lengthSq()<1e-10)continue;n.normalize()}
+  const signed=delta.dot(n),gap=extent(a,n)+extent(b,n)-Math.abs(signed)
+  if(gap<=0)return 0
+  if(gap<depth){depth=gap;normal.copy(n).multiplyScalar(signed<0?-1:1)}
+ }
+ return depth
+}
+function anticipate(dt){
+ for(const f of fishes){orient(f);f.previous.copy(f.g.position);f.steer.set(0,0,0)}
+ for(let i=0;i<fishes.length;i++)for(let j=i+1;j<fishes.length;j++){
+  const a=fishes[i],b=fishes[j]
+  delta.subVectors(a.box.center,b.box.center)
+  if(delta.lengthSq()>.49)continue
+  relative.subVectors(a.vel,b.vel)
+  const ahead=clamp(-delta.dot(relative)/(relative.lengthSq()+.0001),0,.8)
+  passing.copy(delta).addScaledVector(relative,ahead)
+  const miss=passing.length(),margin=(a.g.scale.x+b.g.scale.x)*1.23
+  if(miss>=margin)continue
+  if(miss<.025){
+   cross.crossVectors(relative,up)
+   if(cross.lengthSq()<.00001)cross.set(0,0,1)
+   cross.normalize()
+   if(cross.dot(passing)<0)cross.negate()
+   passing.addScaledVector(cross,.032)
+  }
+  passing.normalize().multiplyScalar(.21*(1-miss/margin)*(1-.45*ahead))
+  a.steer.add(passing);b.steer.sub(passing)
+ }
+ for(const f of fishes)f.avoid.lerp(f.steer.clampLength(0,.235),1-Math.exp(-dt*8))
+}
+function separate(dt){
+ for(const f of fishes){f.g.position.clamp(limitsLo,limitsHi);orient(f)}
+ for(let pass=0;pass<32;pass++){
+  let worst=0
+  for(let i=0;i<fishes.length;i++)for(let j=i+1;j<fishes.length;j++){
+   const a=fishes[i],b=fishes[j]
+   if(a.box.center.distanceToSquared(b.box.center)>(a.radius+b.radius)**2)continue
+   const d=overlap(a.box,b.box)
+   if(!d)continue
+   worst=Math.max(worst,d)
+   const wa=(a.arrived?.03:1)/a.g.scale.x**2,wb=(b.arrived?.03:1)/b.g.scale.x**2
+   const share=wa/(wa+wb)
+   const closing=Math.min(0,relative.subVectors(a.vel,b.vel).dot(normal))
+   for(const f of [a,b]){
+    const fraction=f===a?share:share-1
+    f.g.position.addScaledVector(normal,(d+.00012)*fraction).clamp(limitsLo,limitsHi)
+    f.box.center.copy(f.box.offset).applyQuaternion(f.g.quaternion).add(f.g.position)
+    if(closing<0){
+     f.vel.addScaledVector(normal,-closing*fraction)
+     f.drift.addScaledVector(normal,-closing*fraction*.58).clampLength(0,.15)
+     f.avoid.addScaledVector(normal,-closing*fraction*.45).clampLength(0,.24)
+    }
+   }
+  }
+  if(worst<.00001)break
+ }
+ for(const f of fishes)f.vel.subVectors(f.g.position,f.previous).divideScalar(Math.max(.0001,dt)).clampLength(0,.58)
+}
+anticipate(.016);separate(.016)
