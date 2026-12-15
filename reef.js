@@ -329,13 +329,20 @@ let near=null,d=10
 for(let a of food){let l=p.distanceTo(a.position);if(l<d){near=a;d=l}}
 if(near&&d<.086){S.remove(near);food.splice(food.indexOf(near),1)}
 if(f.nextBite==null)f.nextBite=1+j*.63
-if(!near&&!food.length&&!f.site&&t>f.nextBite&&(j%5===1||j%5===4)){
- f.site=patches.filter(a=>!a.owner).sort((a,b)=>p.distanceTo(a.point)-p.distanceTo(b.point))[0]
- if(f.site){f.site.owner=f;f.arrived=0;f.deadline=t+14}
-}
 if(f.site&&(near||t>f.deadline)){
- f.site.owner=null;f.site=null;f.nextBite=t+rand(9,23);f.goal=null
- if(!near)f.goal=v(p.x*.82,.62,.32)
+ f.site.owner=null;f.site=null;f.arrived=0;f.nextBite=t+rand(4,9);f.relocating=false
+ f.goal=v(p.x*.82,.62,.32)
+}
+if(!food.length&&!f.site&&t>f.nextBite&&(j%5===1||j%5===4)){
+ const free=patches.filter(a=>!a.owner&&a!==f.lastPatch)
+ // Leave a neighbouring patch open for fish already feeding.
+ if(free.length>(f.relocating?0:1)){
+  f.site=free.sort((a,b)=>p.distanceTo(a.point)-p.distanceTo(b.point))[0]
+  f.site.owner=f;f.arrived=0;f.deadline=t+22
+  f.slant=clamp((f.site.point.x-p.x)*1.4,-.54,.54)
+  f.tapCount=Math.random()<.5?2:3
+  f.taps=0;f.touched=false;f.pause=rand(.18,.38)
+ }else if(f.relocating&&t>f.nextBite+2){f.relocating=false;f.nextBite=t+rand(5,10)}
 }
 let aim=(near?.position||f.goal).clone().sub(p).normalize().multiplyScalar(near?.34:.115+.012*(j%5))
 for(let o of fishes){let delta=p.clone().sub(o.g.position),l=delta.length();if(l<.16&&l>0)aim.addScaledVector(delta,(.16-l)*1.35/l)}
@@ -350,19 +357,49 @@ for(const axis of ['x','z']){
 aim.y+=.012*Math.sin(t*1.14+j)
 if(f.site){
  const {point,patch}=f.site
- const stage=point.clone().add(v(0,.062,.163))
- if(!f.arrived&&p.distanceTo(stage)<.076){f.arrived=t;f.deadline=t+4.3}
+ const stage=point.clone().add(v(-.15*Math.sin(f.slant),.053,.15*Math.cos(f.slant)))
+ if(!f.arrived&&p.distanceTo(stage)<.068){
+  f.arrived=t;f.entry=p.clone();f.entryRot=g.rotation.clone()
+  f.tapStart=t+.78+f.pause;f.deadline=t+7
+ }
  if(f.arrived){
-  const age=t-f.arrived,press=age<1?0:Math.pow((1-Math.cos((age-1)*2*pi/.83))*.5,2)
-  const pitch=-.31-.18*press,len=g.scale.x
-  const target=point.clone().add(v(0,-Math.sin(pitch)*len+.009,Math.cos(pitch)*len+.049-.041*press))
-  const angle=pi/2-g.rotation.y
-  g.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*ease(5)
-  g.rotation.z+=(pitch-g.rotation.z)*ease(12);g.rotation.x*=Math.exp(-dt*6)
-  p.lerp(target,ease(14));f.speed=.024;f.turn=0;vel.set(0,0,0)
-  swim.value.set(swim.value.x+dt*5,.048,0)
-  for(let {hinge,side,stroke} of fins){hinge.rotation.y=side*(.64+.29*Math.sin(t*9));hinge.rotation.z=.24*Math.cos(t*9);stroke.value=t*9}
-  if(press>.7)patch.scale.y=Math.max(.43,patch.scale.y-dt*.7)
+  const smooth=T.MathUtils.smoothstep,age=t-f.arrived,u=t-f.tapStart
+  const settle=smooth(age,0,.78)
+  // Quick contact followed by a longer reverse stroke and a variable hover.
+  const reach=smooth(u,0,.155)-smooth(u,.19,.54)
+  const backing=smooth(u,.18,.31)-smooth(u,.31,.56)
+  const heading=pi/2-f.slant+.037*Math.sin(age*4)*(1-reach)
+  const pitch=-.21-.10*reach+.046*backing
+  const turn=heading-f.entryRot.y
+  g.rotation.y=f.entryRot.y+Math.atan2(Math.sin(turn),Math.cos(turn))*settle
+  g.rotation.z=T.MathUtils.lerp(f.entryRot.z,pitch,settle)
+  g.rotation.x=f.entryRot.x*(1-settle)
+  // Locate the mouth below the centreline of the tang model.
+  const mouth=v(1,-.116,0).multiplyScalar(g.scale.x).applyQuaternion(g.quaternion)
+  const gap=.062*(1-reach)+.007
+  const target=point.clone().sub(mouth).add(v(-gap*Math.cos(heading),.017*(1-reach),gap*Math.sin(heading)))
+  const prev=p.clone()
+  p.lerpVectors(f.entry,target,settle)
+  vel.subVectors(p,prev).divideScalar(Math.max(dt,.001))
+  f.speed=.022;f.turn=0;f.lift=0
+  swim.value.set(swim.value.x+dt*(5+5*reach),.044+.035*reach,0)
+  f.beat+=dt*(8+6*backing)
+  for(let {hinge,side,stroke} of fins){
+   hinge.rotation.y=side*(.55+.23*Math.sin(f.beat)+.36*backing)
+   hinge.rotation.z=.25*Math.cos(f.beat)-.25*backing;stroke.value=f.beat
+  }
+  if(u>=.155&&!f.touched){
+   f.touched=true;f.taps++;patch.scale.y=Math.max(.43,patch.scale.y-.095)
+  }
+  if(u>=.56){
+   f.touched=false
+   if(f.taps<f.tapCount)f.tapStart=t+rand(.14,.36)
+   else{
+    f.lastPatch=f.site;f.site.owner=null;f.site=null;f.arrived=0
+    f.relocating=!f.relocating;f.nextBite=t+(f.relocating?.04:rand(10,22))
+    f.goal=v(p.x*.78,.55,.31);f.time=t+3
+   }
+  }
   continue
  }
  aim.copy(stage).sub(p).clampLength(0,.177)
