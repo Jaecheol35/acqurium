@@ -1,9 +1,27 @@
 ﻿<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reef · 해수 수족관</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#021625;color:#efffff;font:14px "Malgun Gothic",sans-serif;overflow:hidden;user-select:none}canvas{display:block;touch-action:none;cursor:grab}header,footer,.controls,#hint{position:fixed;display:flex;align-items:center}header{top:5%;left:4%;gap:14px;pointer-events:none}h1{font:600 26px Arial;letter-spacing:5px;margin:0 0 5px}small,#hint{color:#b1d5de;font-size:12px}svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}header svg{width:50px;height:50px;color:#73f5da}.controls{top:5%;right:4%;gap:10px}button,select,footer,#hint{background:#061f30de;color:inherit;border:1px solid #acd8ee38;border-radius:15px;backdrop-filter:blur(16px)}button,select{font:600 14px inherit;font-family:inherit;padding:0 16px;cursor:pointer;height:46px;display:flex;align-items:center;justify-content:center;gap:8px}button:hover,select:hover{background:#205064}button.active,#feed{background:#74f1d4;color:#032b36;font-weight:bold}footer,#hint{left:50%;transform:translateX(-50%);white-space:nowrap}footer{bottom:5%;padding:8px;gap:4px;border-radius:22px}footer button,select{border:none;background:transparent;backdrop-filter:none}option{background:#092e41}select{border-right:1px solid #ffffff30;border-radius:0;margin-right:5px}#hint{bottom:calc(5% + 76px);padding:8px 16px;color:#d4f1fa;background:#041e3099}#feed{padding:0 21px}button:active{transform:scale(.96)}@media(max-width:680px){footer{flex-wrap:wrap;justify-content:center;width:96%;bottom:12px}select{width:100%;text-align:center;height:32px}button{padding:0 9px}#hint{bottom:125px;font-size:11px}header svg{display:none}h1{font-size:19px}.controls{gap:4px}#feed{padding:0 9px}}
+
+#renderToggle[aria-expanded=true]{border-color:#74f1d4;color:#74f1d4}
+#renderPanel{position:fixed;z-index:5;right:4%;top:calc(5% + 56px);background:#051e30f2;border:1px solid #acd8ee42;backdrop-filter:blur(20px);width:246px;padding:16px 18px;border-radius:18px;box-shadow:0 12px 36px #00122166}
+#renderPanel label,#renderPanel div{display:flex;align-items:center;justify-content:space-between;min-height:40px}
+#renderPanel label{cursor:pointer}#renderPanel input{margin:0;width:18px;height:18px;accent-color:#74f1d4;cursor:pointer}
+#renderPanel div{min-height:29px;padding-bottom:10px;border-bottom:1px solid #acd8ee33}
+#renderPanel button{height:auto;padding:4px 6px;background:none;color:#74f1d4;border:0;font-size:12px}
+#renderPanel output{display:block;border-top:1px solid #acd8ee33;padding-top:12px;margin-top:6px;font:12px monospace;color:#96e9e1}
+@media(max-width:760px){#renderToggle span{display:none}#renderToggle{padding:0 10px}#renderPanel{max-height:55vh;overflow:auto}}
+@media(max-width:420px){header small{font-size:10px}.controls button{height:40px}#feed svg{display:none}}
 </style>
 <header><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="22"/><path d="M5 23Q14 14 24 23T43 23M7 31Q14 23 24 31T41 31"/><circle cx="29" cy="12" r="3"/></svg><div><h1>REEF</h1><small>해수 수족관　3 × 1 × 1 m</small></div></header>
-<div class="controls"><button id="feed"><svg viewBox="0 0 24 24"><path d="M3 10L12 2l6 7-9 8zM7 7l6 7"/><circle cx="20" cy="14" r="1"/><circle cx="16" cy="19" r="1"/><circle cx="22" cy="21" r=".6"/></svg>먹이 주기</button><button id="reset" title="처음 각도로 돌아가기"><svg viewBox="0 0 24 24"><path d="M4 10a8.4 8.4 0 1 1 1 7M4 4v6h6"/></svg></button></div>
+<div class="controls"><button id="feed"><svg viewBox="0 0 24 24"><path d="M3 10L12 2l6 7-9 8zM7 7l6 7"/><circle cx="20" cy="14" r="1"/><circle cx="16" cy="19" r="1"/><circle cx="22" cy="21" r=".6"/></svg>먹이 주기</button><button id="renderToggle" aria-expanded="false" aria-controls="renderPanel" title="렌더링 옵션" aria-label="렌더링 옵션"><svg viewBox="0 0 24 24"><path d="M12 2 22 7.5 22 17 12 22 2 17 2 7.5Z M2 7.5 12 13 22 7.5 M12 13V22 M12 2V13 M2 17 12 13 22 17"/></svg><span>렌더링</span></button><button id="reset" title="처음 각도로 돌아가기"><svg viewBox="0 0 24 24"><path d="M4 10a8.4 8.4 0 1 1 1 7M4 4v6h6"/></svg></button></div>
+<aside id="renderPanel" hidden aria-label="렌더링 설정">
+<div><strong>렌더링 옵션</strong><button id="renderDefault">기본값 복원</button></div>
+<label>와이어프레임<input type="checkbox" id="wire"></label>
+<label>표면 텍스처<input type="checkbox" id="textures" checked></label>
+<label>그림자<input type="checkbox" id="shadows" checked></label>
+<label>수중 빛무늬<input type="checkbox" id="caustics" checked></label>
+<label>법선 색상 보기<input type="checkbox" id="normals"></label>
+<output id="metrics">3D · WebGL</output></aside>
 <div id="hint"></div><footer><select id="pick" aria-label="물고기 선택"></select>
 <button class="active"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M3 11q5-4 9 0t9 0"/></svg>전체 보기</button>
 <button><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/><circle cx="12" cy="12" r="2"/></svg>추적</button>

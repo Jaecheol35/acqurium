@@ -1,0 +1,46 @@
+﻿const renderPanel=$('#renderPanel'),toggle=$('#renderToggle')
+const settings={wire:false,textures:true,shadows:true,caustics:true,normals:false}
+const displayFlags={value:new T.Vector4(1,1,1,0)}
+const renderMaterials=new Set()
+function registerMaterial(m){
+ if(!m.isMeshStandardMaterial||renderMaterials.has(m))return
+ renderMaterials.add(m)
+ const original=m.onBeforeCompile,key=m.customProgramCacheKey()
+ m.customProgramCacheKey=()=>key+'|display-v1'
+ m.onBeforeCompile=function(shader,renderer){
+  original.call(this,shader,renderer)
+  shader.uniforms.displayFlags=displayFlags
+  shader.fragmentShader='uniform vec4 displayFlags;\n'+shader.fragmentShader
+   .replace('#include <roughnessmap_fragment>',`if(displayFlags.x<.5)diffuseColor.rgb=vec3(.44,.55,.59);
+    #include <roughnessmap_fragment>`)
+   .replace('#include <tonemapping_fragment>',`if(displayFlags.w>.5)gl_FragColor=vec4(normal*.5+.5,1.);
+    #include <tonemapping_fragment>`)
+ }
+}
+S.traverse(o=>{if(o.isMesh)registerMaterial(o.material)})
+function applyDisplay(){
+ const wire=$('#wire').checked,shadows=$('#shadows').checked
+ displayFlags.value.set(+$('#textures').checked,+shadows,+$('#caustics').checked,+$('#normals').checked)
+ for(const m of renderMaterials)m.wireframe=wire
+ shade.visible=shadows&&!wire&&!$('#normals').checked
+ R.shadowMap.enabled=shadows
+}
+function panelOpen(show){
+ renderPanel.hidden=!show;toggle.setAttribute('aria-expanded',String(show))
+}
+toggle.onclick=()=>panelOpen(renderPanel.hidden)
+renderPanel.onchange=applyDisplay
+$('#renderDefault').onclick=()=>{
+ for(const [key,value] of Object.entries(settings))$('#'+key).checked=value
+ applyDisplay()
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!renderPanel.hidden){panelOpen(false);e.stopPropagation()}},true)
+let lastSample=performance.now(),frames=0
+function updateMetrics(){
+ frames++
+ const now=performance.now()
+ if(now-lastSample<600)return
+ const info=R.info.render
+ if(!renderPanel.hidden)$('#metrics').textContent=Math.round(frames*1000/(now-lastSample))+' FPS  ·  '+(info.triangles+info.lines).toLocaleString('ko-KR')+($('#wire').checked?' 선분':' 삼각형')
+ lastSample=now;frames=0
+}

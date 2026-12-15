@@ -38,6 +38,7 @@ lightView.layers.set(1)
 const lightMatrix=new T.Matrix4().multiplyMatrices(lightView.projectionMatrix,lightView.matrixWorldInverse)
 const depthOnly=new T.MeshBasicMaterial({side:T.DoubleSide,colorWrite:false})
 function drawFishDepth(){
+ if(!displayFlags.value.y)return
  const previous=S.overrideMaterial
  S.overrideMaterial=depthOnly
  R.setRenderTarget(fishDepth);R.render(S,lightView);R.setRenderTarget(null)
@@ -73,7 +74,8 @@ s.uniforms.t=clock
 s.vertexShader='varying vec3 w;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nw=position;')
 s.uniforms.fishDepth={value:fishDepth.depthTexture}
 s.uniforms.lightMatrix={value:lightMatrix}
-s.uniforms.rockMap={value:rockMap};s.fragmentShader='uniform sampler2D rockMap;uniform float t;varying vec3 w;\n'+noiseGL+waterShade+s.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n'+code+'\ndiffuseColor.rgb*=1.+vec3(.65,1.05,1.12)*lightNet(w,t);diffuseColor.rgb*=fishShade(w,t);')
+s.fragmentShader=s.fragmentShader.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\ndiffuseColor.rgb*=1.+displayFlags.z*vec3(.65,1.05,1.12)*lightNet(w,t);if(displayFlags.y>.5)diffuseColor.rgb*=fishShade(w,t);')
+s.uniforms.rockMap={value:rockMap};s.fragmentShader='uniform sampler2D rockMap;uniform float t;varying vec3 w;\n'+noiseGL+waterShade+s.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n'+code+'\n')
 };return m}
 
 const sphere=new T.SphereGeometry(1,24,16),low=new T.IcosahedronGeometry(1,0),mats=new Map()
@@ -567,7 +569,7 @@ $('#feed').onclick=()=>{
  for(let i=0;i<24;i++){
   const spot=candidates[Math.floor(rand(0,candidates.length))].p
   const pellet=ball(S,0xffa132,spot.x+rand(-.014,.014),rand(.91,.99),spot.z+rand(-.012,.012),.006,.006,.006)
-  pellet.slippery=slips.has(i);pellet.rate=rand(.049,.063);food.push(pellet)
+  registerMaterial(pellet.material);pellet.material.wireframe=$('#wire').checked;pellet.slippery=slips.has(i);pellet.rate=rand(.049,.063);food.push(pellet)
  }
  notice=performance.now()+2500
 }
@@ -695,6 +697,55 @@ function separate(dt){
  for(const f of fishes)f.vel.subVectors(f.g.position,f.previous).divideScalar(Math.max(.0001,dt)).clampLength(0,.58)
 }
 anticipate(.016);separate(.016)
+
+﻿const renderPanel=$('#renderPanel'),toggle=$('#renderToggle')
+const settings={wire:false,textures:true,shadows:true,caustics:true,normals:false}
+const displayFlags={value:new T.Vector4(1,1,1,0)}
+const renderMaterials=new Set()
+function registerMaterial(m){
+ if(!m.isMeshStandardMaterial||renderMaterials.has(m))return
+ renderMaterials.add(m)
+ const original=m.onBeforeCompile,key=m.customProgramCacheKey()
+ m.customProgramCacheKey=()=>key+'|display-v1'
+ m.onBeforeCompile=function(shader,renderer){
+  original.call(this,shader,renderer)
+  shader.uniforms.displayFlags=displayFlags
+  shader.fragmentShader='uniform vec4 displayFlags;\n'+shader.fragmentShader
+   .replace('#include <roughnessmap_fragment>',`if(displayFlags.x<.5)diffuseColor.rgb=vec3(.44,.55,.59);
+    #include <roughnessmap_fragment>`)
+   .replace('#include <tonemapping_fragment>',`if(displayFlags.w>.5)gl_FragColor=vec4(normal*.5+.5,1.);
+    #include <tonemapping_fragment>`)
+ }
+}
+S.traverse(o=>{if(o.isMesh)registerMaterial(o.material)})
+function applyDisplay(){
+ const wire=$('#wire').checked,shadows=$('#shadows').checked
+ displayFlags.value.set(+$('#textures').checked,+shadows,+$('#caustics').checked,+$('#normals').checked)
+ for(const m of renderMaterials)m.wireframe=wire
+ shade.visible=shadows&&!wire&&!$('#normals').checked
+ R.shadowMap.enabled=shadows
+ geometryChanged=true
+}
+function panelOpen(show){
+ geometryChanged=true;renderPanel.hidden=!show;toggle.setAttribute('aria-expanded',String(show))
+}
+toggle.onclick=()=>panelOpen(renderPanel.hidden)
+renderPanel.onchange=applyDisplay
+$('#renderDefault').onclick=()=>{
+ for(const [key,value] of Object.entries(settings))$('#'+key).checked=value
+ applyDisplay()
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!renderPanel.hidden){panelOpen(false);e.stopPropagation()}},true)
+let lastSample=performance.now(),frames=0,geometryChanged=true,fps=0
+function updateMetrics(){
+ frames++
+ const now=performance.now()
+ if(now-lastSample>=600){fps=Math.round(frames*1000/(now-lastSample));lastSample=now;frames=0;geometryChanged=true}
+ if(!geometryChanged||renderPanel.hidden)return
+ geometryChanged=false
+ const info=R.info.render
+ if(!renderPanel.hidden)$('#metrics').textContent=(fps||'–')+' FPS · '+($('#wire').checked?info.lines:info.triangles).toLocaleString('ko-KR')+($('#wire').checked?' 선분':' 삼각형')
+ }
 
 function loop(){
 let dt=Math.min(timer.getDelta(),.06);t+=dt;clock.value=t;sway(t);watermill.update(dt)
@@ -833,7 +884,7 @@ if(mode===2){C.position.copy(focus);let dir=v(Math.cos(yaw)*Math.cos(pitch),Math
 else{let dist=zoom*(mode?.49:Math.max(2.95,4.64/C.aspect)+.49);C.position.copy(focus).addScaledVector(v(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)),dist);C.lookAt(focus)}
 let msg=specimen===watermill?'물레방앗간 · 드래그로 회전 · Esc 전체 보기':specimen?(specimen.g?'새우 관찰 · Esc 전체 보기':'말미잘 관찰 · Esc 전체 보기'):performance.now()<notice?'먹이를 뿌렸어요 · 물고기들이 모여듭니다':['드래그로 회전　·　휠로 확대　·　생물·물레방앗간 클릭','추적 중　·　드래그로 회전　·　Esc 전체 보기','물고기 시점　·　드래그로 둘러보기　·　Esc 전체 보기'][mode]
 if(hint.textContent!==msg)hint.textContent=msg
-drawFishDepth();R.render(S,C);requestAnimationFrame(loop)}
+drawFishDepth();R.render(S,C);requestAnimationFrame(loop);updateMetrics()}
 loop()
 
 
