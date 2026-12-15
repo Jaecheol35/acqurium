@@ -778,6 +778,16 @@ function updateMetrics(){
  if(!renderPanel.hidden)$('#metrics').textContent=(fps||'–')+' FPS · '+($('#wire').checked?info.lines:info.triangles).toLocaleString('ko-KR')+($('#wire').checked?' 선분':' 삼각형')
  }
 
+let idleTimer
+function showControls(){
+ document.body.classList.remove('idle')
+ clearTimeout(idleTimer)
+ idleTimer=setTimeout(()=>document.body.classList.add('idle'),10000)
+}
+for(const event of ['pointermove','pointerdown','wheel','keydown']){
+ window.addEventListener(event,showControls,{capture:true,passive:true})
+}
+showControls()
 function loop(){
 let dt=Math.min(timer.getDelta(),.06);t+=dt;clock.value=t;sway(t);watermill.update(dt)
 for(let i=1;i<xyz.length;i+=3)xyz[i]=(xyz[i]+dt*.019)%1

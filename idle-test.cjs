@@ -1,0 +1,23 @@
+﻿const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
+;(async()=>{
+const b=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']})
+try{
+const p=await b.newPage()
+p.on('pageerror',console.error)
+await p.goto(require('url').pathToFileURL(process.cwd()+'/Reef.html').href)
+await p.selectOption('#pick','3')
+await p.click('#renderToggle')
+await p.waitForTimeout(2200)
+await p.keyboard.press('Shift')
+await p.waitForTimeout(8500)
+assert(await p.isVisible('#feed'))
+await p.waitForTimeout(2200)
+for(const sel of ['header','.controls','#renderPanel','#hint','footer'])assert(await p.isHidden(sel),sel)
+await p.mouse.move(330,270)
+await p.waitForTimeout(300)
+for(const sel of ['header','.controls','#renderPanel','#hint','footer'])assert(await p.isVisible(sel),sel)
+assert.equal(await p.inputValue('#pick'),'3')
+assert.equal(await p.innerText('footer .active'),'추적')
+console.log('Idle timeout, keyboard reset, mouse wake and selection retention passed')
+}finally{await b.close()}
+})()

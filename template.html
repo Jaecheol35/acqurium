@@ -11,6 +11,15 @@
 #renderPanel output{display:block;border-top:1px solid #acd8ee33;padding-top:12px;margin-top:6px;font:12px monospace;color:#96e9e1}
 @media(max-width:760px){#renderToggle span{display:none}#renderToggle{padding:0 10px}#renderPanel{max-height:55vh;overflow:auto}}
 @media(max-width:420px){header small{font-size:10px}.controls button{height:40px}#feed svg{display:none}}
+header,.controls,#renderPanel,#hint,footer{transition:opacity .12s ease}
+body.idle :is(header,.controls,#renderPanel,#hint,footer){
+ opacity:0;visibility:hidden;pointer-events:none;
+ transition:opacity .35s ease,visibility 0s .35s
+}
+body.idle,body.idle canvas{cursor:none}
+@media(prefers-reduced-motion:reduce){
+ body :is(header,.controls,#renderPanel,#hint,footer),body.idle :is(header,.controls,#renderPanel,#hint,footer){transition:none}
+}
 </style>
 <header><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="22"/><path d="M5 23Q14 14 24 23T43 23M7 31Q14 23 24 31T41 31"/><circle cx="29" cy="12" r="3"/></svg><div><h1>REEF</h1><small>해수 수족관　3 × 1 × 1 m</small></div></header>
 <div class="controls"><button id="feed"><svg viewBox="0 0 24 24"><path d="M3 10L12 2l6 7-9 8zM7 7l6 7"/><circle cx="20" cy="14" r="1"/><circle cx="16" cy="19" r="1"/><circle cx="22" cy="21" r=".6"/></svg>먹이 주기</button><button id="renderToggle" aria-expanded="false" aria-controls="renderPanel" title="렌더링 옵션" aria-label="렌더링 옵션"><svg viewBox="0 0 24 24"><path d="M12 2 22 7.5 22 17 12 22 2 17 2 7.5Z M2 7.5 12 13 22 7.5 M12 13V22 M12 2V13 M2 17 12 13 22 17"/></svg><span>렌더링</span></button><button id="reset" title="처음 각도로 돌아가기"><svg viewBox="0 0 24 24"><path d="M4 10a8.4 8.4 0 1 1 1 7M4 4v6h6"/></svg></button></div>
