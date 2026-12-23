@@ -1,4 +1,4 @@
-﻿import * as T from 'three'
+import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 const $=s=>document.querySelector(s),pick=$('#pick'),hint=$('#hint'),R=new T.WebGLRenderer({antialias:true}),canvas=R.domElement,S=new T.Scene,C=new T.PerspectiveCamera(40,1,.003,30),v=(...a)=>new T.Vector3(...a),rand=(a=0,b=1)=>a+Math.random()*(b-a),pi=Math.PI,clamp=T.MathUtils.clamp
 document.body.prepend(canvas)
@@ -908,11 +908,48 @@ $('#feed').onclick=()=>{
  }
  notice=performance.now()+2500
 }
-canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,yaw,pitch,mode]}
-canvas.onpointermove=e=>{if(!drag)return;yaw=drag[2]-(e.clientX-drag[0])*.006;pitch=clamp(drag[3]+(e.clientY-drag[1])*.005,mode===2?-1.45:0,1.48)}
-canvas.onpointerup=e=>{if(drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<5){let ray=new T.Raycaster();ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},C);let hit=ray.intersectObjects([...targets.filter(o=>fishes[o.userData.id].g.visible),...shrimp.map(o=>o.g),...anems.map(o=>o.tent),watermill.mill,moray.den,moray.root],true).find(h=>{for(let o=h.object;o;o=o.parent)if(!o.visible)return false;return true});if(hit&&hit.object.userData.id==null){view(1);specimen=shrimp.find(o=>o.g===hit.object.parent)||anems.find(o=>o.tent===hit.object)||((hit.object.parent===moray.den||moray.root.getObjectById(hit.object.id))?moray:watermill);pitch=specimen===moray?.09:.28;zoom=specimen===moray?1.16:specimen===watermill?1.72:specimen.g?.position?.x!=null?.48:.76}else if(hit){pick.value=hit.object.userData.id;view(1)}}drag=null}
-canvas.onpointercancel=()=>drag=null
-canvas.onwheel=e=>zoom=clamp(zoom*Math.exp(e.deltaY*.001),.32,1.8)
+const pointers=new Map()
+let pinchDistance=0
+function setZoom(value){zoom=clamp(value,.32,1.8)}
+function fingerDistance(){
+ const [a,b]=pointers.values()
+ return Math.hypot(a.x-b.x,a.y-b.y)
+}
+function restartGesture(canTap){
+ drag=null
+ pinchDistance=0
+ if(pointers.size===2)pinchDistance=fingerDistance()
+ if(pointers.size===1){
+  const [point]=pointers.values()
+  drag={...point,yaw,pitch,canTap}
+ }
+}
+canvas.onpointerdown=e=>{
+ canvas.setPointerCapture(e.pointerId)
+ pointers.set(e.pointerId,{x:e.clientX,y:e.clientY})
+ restartGesture(pointers.size===1)
+}
+canvas.onpointermove=e=>{
+ const point=pointers.get(e.pointerId)
+ if(!point)return
+ point.x=e.clientX
+ point.y=e.clientY
+ if(pointers.size===2){
+  const distance=fingerDistance()
+  if(distance && pinchDistance)setZoom(zoom*pinchDistance/distance)
+  pinchDistance=distance
+ }else if(drag){
+  yaw=drag.yaw-(point.x-drag.x)*.006
+  pitch=clamp(drag.pitch+(point.y-drag.y)*.005,mode===2?-1.45:0,1.48)
+ }
+}
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+ if(!pointers.delete(e.pointerId))return
+ const tapped=e.type==='pointerup' && drag?.canTap && Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5
+ restartGesture(false)
+ if(tapped){let ray=new T.Raycaster();ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},C);let hit=ray.intersectObjects([...targets.filter(o=>fishes[o.userData.id].g.visible),...shrimp.map(o=>o.g),...anems.map(o=>o.tent),watermill.mill,moray.den,moray.root],true).find(h=>{for(let o=h.object;o;o=o.parent)if(!o.visible)return false;return true});if(hit&&hit.object.userData.id==null){view(1);specimen=shrimp.find(o=>o.g===hit.object.parent)||anems.find(o=>o.tent===hit.object)||((hit.object.parent===moray.den||moray.root.getObjectById(hit.object.id))?moray:watermill);pitch=specimen===moray?.09:.28;zoom=specimen===moray?1.16:specimen===watermill?1.72:specimen.g?.position?.x!=null?.48:.76}else if(hit){pick.value=hit.object.userData.id;view(1)}}
+}
+canvas.onwheel=e=>setZoom(zoom*Math.exp(e.deltaY*.001))
 onkeydown=e=>{if(e.key==='Escape')view(0)}
 let timer=new T.Clock(),t=0
 ﻿const limitsLo=v(-1.34,.135,-.365),limitsHi=v(1.34,.885,.365)
@@ -1235,7 +1272,7 @@ let fish=fishes[+pick.value].g,focus=specimen===moray?moray.focus:specimen?(spec
 C.fov=mode===2?clamp(85*zoom,42,112):40;C.updateProjectionMatrix()
 if(mode===2){C.position.copy(focus);let dir=v(Math.cos(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.sin(yaw)*Math.cos(pitch)).applyQuaternion(fish.quaternion);C.lookAt(focus.clone().add(dir))}
 else{let dist=zoom*(specimen===moray?.49+.64*moray.wide:mode?.49:Math.max(2.95,4.64/C.aspect)+.49);C.position.copy(focus).addScaledVector(v(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)),dist);C.lookAt(focus)}
-let msg=specimen===moray?'곰치 관찰 · 드래그로 회전 · Esc 전체 보기':specimen===watermill?'물레방앗간 · 드래그로 회전 · Esc 전체 보기':specimen?(specimen.g?'새우 관찰 · Esc 전체 보기':'말미잘 관찰 · Esc 전체 보기'):performance.now()<notice?'먹이를 뿌렸어요 · 물고기들이 모여듭니다':['드래그로 회전　·　휠로 확대　·　생물·물레방앗간 클릭','추적 중　·　드래그로 회전　·　Esc 전체 보기','물고기 시점　·　드래그로 둘러보기　·　Esc 전체 보기'][mode]
+let msg=specimen===moray?'곰치 관찰 · 드래그로 회전 · Esc 전체 보기':specimen===watermill?'물레방앗간 · 드래그로 회전 · Esc 전체 보기':specimen?(specimen.g?'새우 관찰 · Esc 전체 보기':'말미잘 관찰 · Esc 전체 보기'):performance.now()<notice?'먹이를 뿌렸어요 · 물고기들이 모여듭니다':['드래그로 회전　·　휠·핀치로 확대/축소　·　생물·물레방앗간 클릭','추적 중　·　드래그로 회전　·　Esc 전체 보기','물고기 시점　·　드래그로 둘러보기　·　Esc 전체 보기'][mode]
 if(hint.textContent!==msg)hint.textContent=msg
 drawFishDepth();R.render(S,C);requestAnimationFrame(loop);updateMetrics()}
 loop()
